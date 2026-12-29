@@ -16,11 +16,12 @@ int main(int argc, char **argv) {
   MqttConfig mqtt_config{};
   std::string ca, mqtt_ca, mqtt_cert;
   bool key_saved = false;
+  std::string web_pass;
   int status = 0;
   // One saved form body per line, replayed in order so that "blank keeps saved" works as on the device.
   for (std::string body; std::getline(std::cin, body);) {
     form::Fields fields = text::parse_form(body);
-    const form::Result result = form::apply(fields, config);
+    const form::Result result = form::apply(fields, config, web_pass);
     const form::MqttResult mqtt_result = form::apply_mqtt(fields, mqtt_config, key_saved);
     status = result.error.empty() && (!mqtt || mqtt_result.error.empty()) ? 0 : 1;
     if (status) {
@@ -28,6 +29,7 @@ int main(int argc, char **argv) {
     } else {
       config = result.config;
       ca = result.ca;
+      web_pass = result.web_pass;
       if (mqtt) {
         mqtt_config = mqtt_result.config;
         mqtt_ca = mqtt_result.ca;
@@ -47,6 +49,7 @@ int main(int argc, char **argv) {
       form::code_text(payload::manual_code(passcode, 1234), payload::qr_payload(0xFFF1, 0x8000, 1234, passcode));
   form::PageState state{normal, ca, message, mqtt ? "" : pairing};
   state.version = "0.0.1 (preview)";
+  state.has_web_pass = !web_pass.empty();  // the preview itself asks for no login
   if (zigbee) {  // the device shows the network it is on and a progress line instead of a code
     state.pairing = "<p><em>Preview: sample status.</em></p><p>Zigbee network: not on a Zigbee network yet</p>"
                     "<p id=\"pairmsg\"></p>";

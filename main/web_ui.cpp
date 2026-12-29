@@ -139,6 +139,24 @@ static bool bridge_running() {
 #endif
 }
 
+static std::string header(httpd_req_t *req, const char *name) {
+  char value[160];  // the longest is Authorization: 102 characters
+  const esp_err_t err = httpd_req_get_hdr_value_str(req, name, value, sizeof(value));
+  if (err == ESP_ERR_NOT_FOUND)
+    return "";
+  return err == ESP_OK ? value : "?";  // too long to be ours: never matches
+}
+
+// HTTP Basic over plain HTTP: it keeps out other users of the network, not someone who can read its traffic. Every
+// handler calls this first. On false a reply has already been sent.
+static bool authorized(httpd_req_t *req) {
+  if (text::authorized(header(req, "Authorization"), g_web_pass))
+    return true;
+  httpd_resp_set_hdr(req, "WWW-Authenticate", "Basic realm=\"ODELIC bridge\", charset=\"UTF-8\"");
+  send_text(req, "401 Unauthorized", "Log in as admin with the web password");
+  return false;
+}
+
 static esp_err_t send_page(httpd_req_t *req) {
   const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
   ESP_LOGI("web", "page request: free heap %u, largest block %u", static_cast<unsigned>(esp_get_free_heap_size()),
@@ -164,6 +182,7 @@ static esp_err_t send_page(httpd_req_t *req) {
   form::PageState state{matter.running, config_load_ca(), "", pairing_html(matter)};
 #endif
   state.version = esp_app_get_description()->version;
+  state.has_web_pass = !g_web_pass.empty();
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   httpd_resp_set_hdr(req, "Connection", "close");
@@ -179,20 +198,16 @@ static esp_err_t send_page(httpd_req_t *req) {
 }
 
 static esp_err_t get_handler(httpd_req_t *req) {
+  if (!authorized(req))
+    return ESP_OK;
   s_last_activity = esp_timer_get_time();
   return send_page(req);
 }
 
-static std::string header(httpd_req_t *req, const char *name) {
-  char value[96];
-  const esp_err_t err = httpd_req_get_hdr_value_str(req, name, value, sizeof(value));
-  if (err == ESP_ERR_NOT_FOUND)
-    return "";
-  return err == ESP_OK ? value : "?";  // too long to be ours: never matches
-}
-
 // Reads a URL-encoded body posted by this page. On false a reply has already been sent.
 static bool read_form(httpd_req_t *req, form::Fields &fields) {
+  if (!authorized(req))
+    return false;
   if (!text::same_site(header(req, "Host"), header(req, "Origin"))) {
     send_text(req, "403 Forbidden", "Open the page by the device's own address");
     return false;
@@ -218,7 +233,7 @@ static esp_err_t save_handler(httpd_req_t *req) {
   form::Fields fields;
   if (!read_form(req, fields))
     return ESP_OK;
-  const form::Result result = form::apply(fields, g_config);
+  const form::Result result = form::apply(fields, g_config, g_web_pass);
   if (!result.error.empty())
     return send_text(req, "400 Bad Request", result.error.c_str());
   // g_config stays untouched: the running tasks read it, and the restart loads the new copy.
@@ -240,6 +255,8 @@ static esp_err_t save_handler(httpd_req_t *req) {
 #endif
   if (err == ESP_OK)
     err = config_save(result.config);
+  if (err == ESP_OK)
+    err = config_save_web_pass(result.web_pass);
   if (err != ESP_OK)
     return send_text(req, "500 Internal Server Error", "Could not write to flash");
   const esp_err_t sent = send_text(req, "200 OK", "Saved. Restarting.");
@@ -280,12 +297,16 @@ static esp_err_t send_json(httpd_req_t *req, const std::string &json) {
 }
 
 static esp_err_t status_handler(httpd_req_t *req) {
+  if (!authorized(req))
+    return ESP_OK;
   s_last_activity = esp_timer_get_time();
   return send_json(req, pairing_json());
 }
 
 #ifndef ODELIC_ZIGBEE  // the Zigbee firmware has no code or QR to hand out
 static esp_err_t qr_handler(httpd_req_t *req) {
+  if (!authorized(req))
+    return ESP_OK;
   s_last_activity = esp_timer_get_time();
   if (heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) < MIN_PAGE_BLOCK_BYTES)
     return send_text(req, "503 Service Unavailable", "Low memory, try again in a moment");
@@ -356,7 +377,7 @@ static esp_err_t send_light(httpd_req_t *req) {
 }
 
 // Reading the state does not count as activity: an open page must not keep setup mode alive for ever.
-static esp_err_t light_get_handler(httpd_req_t *req) { return send_light(req); }
+static esp_err_t light_get_handler(httpd_req_t *req) { return authorized(req) ? send_light(req) : ESP_OK; }
 
 static esp_err_t light_post_handler(httpd_req_t *req) {
   form::Fields fields;

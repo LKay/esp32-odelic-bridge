@@ -13,7 +13,8 @@ using Fields = std::map<std::string, std::string>;
 struct Result {
   std::string error;  // empty = accepted
   AppConfig config;
-  std::string ca;  // certificate to store; empty = none
+  std::string ca;        // certificate to store; empty = none
+  std::string web_pass;  // web page password to store; empty = none
 };
 
 inline void copy(char *out, size_t size, const std::string &in) {
@@ -98,10 +99,24 @@ inline std::string apply_fixtures(Fields &in, AppConfig &next) {
   return "";
 }
 
+// A blank field keeps the saved password; only the checkbox removes it.
+inline std::string apply_web_pass(Fields &in, Result &r) {
+  const std::string pass = in["web_pass"];
+  if (in["remove_pass"] == "1") {
+    r.web_pass.clear();
+  } else if (!pass.empty()) {
+    if (pass.size() < WEB_PASS_MIN || pass.size() > WEB_PASS_MAX || pass.find('\0') != std::string::npos)
+      return "Web password must be 8-64 characters";
+    r.web_pass = pass;
+  }
+  return "";
+}
+
 // A partial configuration is accepted, so Wi-Fi can be set up first.
-inline Result apply(Fields &in, const AppConfig &current) {
+inline Result apply(Fields &in, const AppConfig &current, const std::string &web_pass = "") {
   Result r;
   r.config = current;
+  r.web_pass = web_pass;
   const std::string id = in["lighting_id"];
   if (!id.empty()) {
     if (!text::valid_lighting_id(id)) {
@@ -110,6 +125,9 @@ inline Result apply(Fields &in, const AppConfig &current) {
     }
     copy(r.config.lighting_id, sizeof(r.config.lighting_id), id);
   }
+  r.error = apply_web_pass(in, r);
+  if (!r.error.empty())
+    return r;
   r.error = apply_wifi(in, current, r);
   if (r.error.empty())
     r.error = apply_fixtures(in, r.config);
@@ -452,6 +470,7 @@ struct PageState {
   std::string mqtt_ca{}, mqtt_cert{};  // saved PEM; the client key is never sent to the page
   bool mqtt_key_saved = false;
   std::string mqtt_status{};  // what the connection to the broker is doing, from the running firmware
+  bool has_web_pass = false;  // the password itself never reaches the page
 };
 
 // MQTT firmware only. The client private key is write-only: only whether one is saved is shown.
@@ -546,7 +565,7 @@ template<typename Emit> void page_to(const AppConfig &c, const PageState &state,
 
   emit(p);
   p = "<h2>Odelic lights</h2>";
-  // Saved secrets are sent to the page on purpose, so they can be checked; the page has no password.
+  // Saved secrets are sent to the page on purpose, so they can be checked. The web password is the exception.
   p += secret("Lighting ID (8 digits)", "lighting_id", c.lighting_id, "inputmode=\"numeric\" maxlength=\"8\"");
   std::string macs, random;
   for (const auto &f : c.fixtures)
@@ -564,6 +583,12 @@ template<typename Emit> void page_to(const AppConfig &c, const PageState &state,
          "first.</p><button type=\"button\" id=\"rescan\">Scan for Odelic lights</button><p id=\"rescanstatus\"></p>";
   else
     p += "<button type=\"button\" id=\"scan\">Scan for Odelic lights</button><p id=\"scanstatus\"></p>";
+  p += "<h2>Web page login</h2>";
+  p += secret(std::string(state.has_web_pass ? "New password (blank = keep)" : "Password (optional, 8-64 characters)") +
+                  ", user admin",
+              "web_pass", "", "maxlength=\"64\"");
+  if (state.has_web_pass)
+    p += "<label><input type=\"checkbox\" name=\"remove_pass\" value=\"1\"> Remove the password</label>";
   p += "<h2>Save</h2><button id=\"save\">Save and restart</button><p id=\"savemsg\" "
        "role=\"status\"></p></form></fieldset>";
   p += "<script>";

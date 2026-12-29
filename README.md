@@ -374,6 +374,7 @@ connections was not established: in one test a fixture accepted the board while 
 | MQTT | MQTT firmware: the broker and its security |
 | Wi-Fi | network name, security type, password, and for enterprise networks username, optional anonymous identity and CA certificate |
 | Odelic lights | lighting ID and the fixture list (one MAC address per line) |
+| Web page login | the optional password: blank keeps the saved one, a checkbox removes it |
 
 - **Saving always restarts** the device. The page waits for it and reloads; a rejected value is named under the button.
 - The saved password and lighting ID are filled in but masked; tap the **eye** to show them.
@@ -394,7 +395,7 @@ Press **after** the device has started (holding it during reset enters the ROM d
 |---|---|
 | 7 quick clicks, LED flashes 7 times | Matter: new pairing code and QR code, every hub forgotten, restart. Zigbee: the Zigbee network forgotten, restart. MQTT: broker address, credentials and certificates cleared, restart. Wi-Fi, lighting ID and fixtures are kept |
 | Hold 3-8 s, release | Zigbee: search for a network to join (10 minutes, the LED blinks slowly). Matter, setup mode and MQTT: open the setup hotspot, keeping all settings (Matter pairing needs no button: it is always on) |
-| Hold 10 s, LED blinks slowly 3 times | factory reset of every firmware: everything erased (Wi-Fi, fixtures, MQTT, Matter, Zigbee network), restart into setup mode |
+| Hold 10 s, LED blinks slowly 3 times | factory reset of every firmware: everything erased (Wi-Fi, fixtures, web password, MQTT, Matter, Zigbee network), restart into setup mode |
 
 Other durations do nothing. After a reset, remove the old device from your hub. After a factory reset, let go of the
 button once the slow blinking ends; the restart waits for that.
@@ -405,8 +406,12 @@ means normal mode.
 ## Security
 The setup is deliberately simple. Know what that means:
 
-- **The web page has no login.** Anyone on your network or setup hotspot who can reach it can change settings, read
-  the saved Wi-Fi password, CA certificate, lighting ID and pairing code, allow pairing, and so add their own hub.
+- **The web page has no login unless you set one.** Without a password, anyone on your network or setup hotspot who
+  can reach it can control the lights, change settings, read the saved Wi-Fi password, CA certificate, lighting ID and
+  pairing code, allow pairing, and so add their own hub.
+- **The optional password** (user `admin`, 8-64 characters, set under **Web page login**) protects the whole page. It
+  travels over plain HTTP, so someone who can read the network's traffic can read it. It is stored unencrypted. If you
+  forget it, only a [factory reset](#boot-button) removes it.
 - **Masking is only on screen.** The values are part of the page, sent over plain HTTP.
 - **The default hotspot password is public.** Set your own with the `ODELIC_HOTSPOT_PASSWORD` build option.
 - Form posts coming from other websites are rejected; open the page by IP address or `odelic-XXXX`.

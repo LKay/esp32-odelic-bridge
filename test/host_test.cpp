@@ -221,6 +221,29 @@ int main() {
   toggle = {true, true, 0};
   off_group.status.on = true;
   assert(!toggle.busy(off_group, 1) && !toggle.pending);
+  // the optional web password
+  assert(text::base64("admin:password") == "YWRtaW46cGFzc3dvcmQ=");
+  assert(text::authorized("", "") && !text::authorized("", "password"));
+  assert(text::authorized("Basic YWRtaW46cGFzc3dvcmQ=", "password"));
+  assert(!text::authorized("Basic YWRtaW46cGFzc3dvcmQ=", "Password"));
+  {
+    form::Fields f;
+    AppConfig empty{};
+    assert(form::apply(f, empty, "password").web_pass == "password");  // blank keeps it
+    f["web_pass"] = "short77";
+    assert(!form::apply(f, empty, "password").error.empty());
+    f["web_pass"] = std::string(65, 'x');
+    assert(!form::apply(f, empty).error.empty());
+    f["web_pass"] = std::string(64, 'x');
+    assert(form::apply(f, empty).web_pass.size() == 64);
+    f["remove_pass"] = "1";
+    assert(form::apply(f, empty, "password").web_pass.empty());
+    form::PageState locked{true, "", "", ""};
+    locked.has_web_pass = true;
+    const std::string page = form::page(empty, locked);
+    assert(page.find("name=\"remove_pass\"") != std::string::npos &&
+           page.find("name=\"web_pass\" value=\"\"") != std::string::npos);
+  }
   // seven quick clicks start over; holds, slow clicks and fewer clicks do not
   button::Clicks clicks;
   uint32_t at = 10000;
