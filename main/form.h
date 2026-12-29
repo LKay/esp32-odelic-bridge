@@ -345,6 +345,33 @@ lightButton.onclick = () => {
 showLight({known: false});
 lightFetch();
 setInterval(lightFetch, 2000);
+// Saving without a form post (no "resubmit the form?" on reload): the device answers, restarts, and the page reloads
+// once it answers again. Errors come back as plain text and are shown under the button.
+const settings = $('#settings'), saveButton = $('#save'), saveMsg = $('#savemsg');
+settings.onsubmit = async e => {
+  e.preventDefault();
+  saveButton.disabled = true;
+  saveMsg.textContent = 'Saving...';
+  try {
+    const r = await fetch('/save', {method: 'POST', body: new URLSearchParams(new FormData(settings))});
+    if (!r.ok) throw new Error(await r.text());
+  } catch (err) {
+    saveMsg.textContent = 'Not saved: ' + err.message;
+    saveButton.disabled = false;
+    return;
+  }
+  saveMsg.textContent = 'Saved. Restarting...';
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  await wait(4000);  // the restart starts 1.5 s after the reply
+  for (let i = 0; i < 20; i++) {
+    try {
+      await fetch('/light', {cache: 'no-store', signal: AbortSignal.timeout(2000)});  // any answer: it is back
+      return location.replace('/');
+    } catch (err) { await wait(1000); }
+  }
+  saveMsg.textContent = 'Saved, but the device did not come back here. If it changed networks, find odelic-XXXX in your ' +
+    'router.';
+};
 const macs = $('#macs'), random = $('#random');
 // Adds each found light as a new line (unless already listed) and remembers the random-type ones.
 function addFound(devices) {
@@ -537,7 +564,8 @@ template<typename Emit> void page_to(const AppConfig &c, const PageState &state,
          "first.</p><button type=\"button\" id=\"rescan\">Scan for Odelic lights</button><p id=\"rescanstatus\"></p>";
   else
     p += "<button type=\"button\" id=\"scan\">Scan for Odelic lights</button><p id=\"scanstatus\"></p>";
-  p += "<h2>Save</h2><button>Save and restart</button></form></fieldset>";
+  p += "<h2>Save</h2><button id=\"save\">Save and restart</button><p id=\"savemsg\" "
+       "role=\"status\"></p></form></fieldset>";
   p += "<script>";
   emit(p);
   emit(SCRIPT);

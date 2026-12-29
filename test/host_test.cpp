@@ -255,6 +255,7 @@ int main() {
   assert(!zigbee_payload::zcl_string("0123456789012345678901234567890123", zcl, sizeof(zcl)));  // over 32 characters
   assert(matter_page.find("<legend>Lights</legend>") < matter_page.find("<legend>Setup</legend>"));
   assert(matter_page.find("id=\"lightbtn\"") != std::string::npos);
+  assert(matter_page.find("id=\"savemsg\"") != std::string::npos);
   // the Zigbee page: joining a network, no code or QR, MQTT section absent
   form::PageState zigbee_state{true, "", "", "NETWORK"};
   zigbee_state.zigbee = true;

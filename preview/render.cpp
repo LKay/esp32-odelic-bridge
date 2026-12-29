@@ -36,6 +36,10 @@ int main(int argc, char **argv) {
       }
     }
   }
+  if (status) {  // a rejected save: the device answers with the problem as plain text
+    fputs(message.c_str(), stdout);
+    return status;
+  }
   // A sample code. The device draws the QR here and generates its own code on first boot.
   const uint32_t passcode = 31415926;
   const std::string pairing =

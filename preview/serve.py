@@ -61,9 +61,9 @@ def handler(binary, start_mode, flavor):
                 history = state["saved"] + body + b"\n"
                 code, page = show(state["mode"], history)
                 if code:
-                    return self.reply(page, status=400)
+                    return self.reply(page, "text/plain", 400)
                 state["saved"] = history  # kept in memory only
-                return self.reply(show(state["mode"], history, "Saved (preview).")[1])
+                return self.reply(b"Saved (preview).", "text/plain")
             if self.path == "/mqtt-test":
                 return self.reply(b"OK (preview): nothing was tested, the device does this on the board.", "text/plain")
             if self.path == "/pair":

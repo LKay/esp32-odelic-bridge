@@ -139,7 +139,7 @@ static bool bridge_running() {
 #endif
 }
 
-static esp_err_t send_page(httpd_req_t *req, const char *status, const std::string &message) {
+static esp_err_t send_page(httpd_req_t *req) {
   const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
   ESP_LOGI("web", "page request: free heap %u, largest block %u", static_cast<unsigned>(esp_get_free_heap_size()),
            static_cast<unsigned>(largest));
@@ -149,7 +149,7 @@ static esp_err_t send_page(httpd_req_t *req, const char *status, const std::stri
 #ifdef ODELIC_MQTT
   // The MQTT firmware has no pairing; the MQTT section replaces it. The client key is never sent to the page.
   const MqttConfig mqtt = config_load_mqtt();
-  form::PageState state{mqtt_bridge_running(), config_load_ca(), message, ""};
+  form::PageState state{mqtt_bridge_running(), config_load_ca(), "", ""};
   state.mqtt = &mqtt;
   state.mqtt_ca = config_load_mqtt_pem(MqttPem::CA);
   state.mqtt_cert = config_load_mqtt_pem(MqttPem::CLIENT_CERT);
@@ -157,14 +157,13 @@ static esp_err_t send_page(httpd_req_t *req, const char *status, const std::stri
   state.mqtt_status = mqtt_bridge_status();
 #elif defined(ODELIC_ZIGBEE)
   const ZigbeeStatus zigbee = zigbee_bridge_status();
-  form::PageState state{zigbee.running, config_load_ca(), message, zigbee_pairing_html(zigbee)};
+  form::PageState state{zigbee.running, config_load_ca(), "", zigbee_pairing_html(zigbee)};
   state.zigbee = true;
 #else
   const MatterStatus matter = matter_bridge_status();
-  form::PageState state{matter.running, config_load_ca(), message, pairing_html(matter)};
+  form::PageState state{matter.running, config_load_ca(), "", pairing_html(matter)};
 #endif
   state.version = esp_app_get_description()->version;
-  httpd_resp_set_status(req, status);
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   httpd_resp_set_hdr(req, "Connection", "close");
@@ -181,7 +180,7 @@ static esp_err_t send_page(httpd_req_t *req, const char *status, const std::stri
 
 static esp_err_t get_handler(httpd_req_t *req) {
   s_last_activity = esp_timer_get_time();
-  return send_page(req, "200 OK", "");
+  return send_page(req);
 }
 
 static std::string header(httpd_req_t *req, const char *name) {
@@ -221,7 +220,7 @@ static esp_err_t save_handler(httpd_req_t *req) {
     return ESP_OK;
   const form::Result result = form::apply(fields, g_config);
   if (!result.error.empty())
-    return send_page(req, "400 Bad Request", result.error);
+    return send_text(req, "400 Bad Request", result.error.c_str());
   // g_config stays untouched: the running tasks read it, and the restart loads the new copy.
   esp_err_t err = config_save_ca(result.ca);
 #ifdef ODELIC_MQTT
@@ -229,7 +228,7 @@ static esp_err_t save_handler(httpd_req_t *req) {
   const bool key_saved = !config_load_mqtt_pem(MqttPem::CLIENT_KEY).empty();
   const form::MqttResult mqtt = form::apply_mqtt(fields, config_load_mqtt(), key_saved);
   if (!mqtt.error.empty())
-    return send_page(req, "400 Bad Request", mqtt.error);
+    return send_text(req, "400 Bad Request", mqtt.error.c_str());
   if (err == ESP_OK)
     err = config_save_mqtt(mqtt.config);
   if (err == ESP_OK)
@@ -242,7 +241,7 @@ static esp_err_t save_handler(httpd_req_t *req) {
   if (err == ESP_OK)
     err = config_save(result.config);
   if (err != ESP_OK)
-    return send_page(req, "500 Internal Server Error", "Could not write to flash");
+    return send_text(req, "500 Internal Server Error", "Could not write to flash");
   const esp_err_t sent = send_text(req, "200 OK", "Saved. Restarting.");
   schedule_restart();
   return sent;

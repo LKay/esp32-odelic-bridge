@@ -375,7 +375,7 @@ connections was not established: in one test a fixture accepted the board while 
 | Wi-Fi | network name, security type, password, and for enterprise networks username, optional anonymous identity and CA certificate |
 | Odelic lights | lighting ID and the fixture list (one MAC address per line) |
 
-- **Saving always restarts** the device.
+- **Saving always restarts** the device. The page waits for it and reloads; a rejected value is named under the button.
 - The saved password and lighting ID are filled in but masked; tap the **eye** to show them.
 - The saved **CA certificate** is shown for PEAP and TTLS. Paste a new one over it, or empty the box to remove it.
 - Leaving the network name empty turns Wi-Fi off, and with it the web page in normal mode.
