@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <esp_coexist.h>
 #include <esp_log.h>
 #include <esp_system.h>
 #include <esp_timer.h>
@@ -403,6 +404,11 @@ static void zigbee_task(void *) {
 // ---- Public interface ----
 
 void zigbee_bridge_run() {
+  // Only with a saved network is there Wi-Fi to share the radio with.
+  if (g_config.wifi_ssid[0]) {
+    // Without this the 802.15.4 radio keeps the antenna and Wi-Fi finds no network (as in ESP-IDF's Zigbee gateway).
+    ESP_ERROR_CHECK(esp_coex_wifi_i154_enable());
+  }
   // The stack keeps its network in an NVS partition of its own, which must be initialised before the stack starts.
   // The partition belongs to the Zigbee stack alone, and on a board that ran the Matter firmware it sits where that
   // firmware's fctry partition was, so whatever is there and cannot be used as NVS is erased: the device is then
