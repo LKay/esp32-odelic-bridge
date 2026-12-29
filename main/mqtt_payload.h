@@ -100,17 +100,21 @@ struct Topics {
   std::string set() const { return base + "/light/set"; }
   std::string state() const { return base + "/light/state"; }
   std::string available() const { return base + "/light/available"; }  // at least one fixture is reachable
+  std::string board() const { return base + "/board"; }                // the chip, e.g. ESP32-C5
   std::string url() const { return base + "/url"; }                    // the web page's address
 };
 
 inline std::string bridge_identifier(const std::string &id) { return "odelic_bridge_" + id; }
+
+// The chip, shown as the device model and as the Board diagnostic.
+inline std::string board() { return text::chip_name(CONFIG_IDF_TARGET); }
 
 // The device every entity belongs to: one device, no per-fixture devices. url: the web page, shown by Home Assistant
 // as the device's "Visit" link; "" leaves it out (it must be a valid URL).
 inline std::string device_json(const std::string &id, const std::string &url) {
   return "{\"identifiers\":[" + text::json_string(bridge_identifier(id)) +
          "],\"name\":\"ODELIC MQTT Bridge\",\"manufacturer\":" + text::json_string(MANUFACTURER) +
-         ",\"model\":" + text::json_string(text::chip_name(CONFIG_IDF_TARGET)) +
+         ",\"model\":" + text::json_string(board()) +
          (url.empty() ? "" : ",\"configuration_url\":" + text::json_string(url)) + "}";
 }
 
@@ -156,6 +160,12 @@ inline std::string url_config(const Topics &t, const std::string &id, const std:
   return entity(id, url, "Web UI", "_url",
                 ",\"entity_category\":\"diagnostic\",\"icon\":\"mdi:web\",\"state_topic\":" +
                     text::json_string(t.url()) + ",\"availability_topic\":" + text::json_string(t.status()));
+}
+
+inline std::string board_config(const Topics &t, const std::string &id, const std::string &url) {
+  return entity(id, url, "Board", "_board",
+                ",\"entity_category\":\"diagnostic\",\"icon\":\"mdi:chip\",\"state_topic\":" +
+                    text::json_string(t.board()) + ",\"availability_topic\":" + text::json_string(t.status()));
 }
 
 inline std::string mac_hex(const uint8_t addr[6]) {

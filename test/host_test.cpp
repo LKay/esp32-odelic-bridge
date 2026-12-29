@@ -199,6 +199,12 @@ int main() {
   assert(web.find("\"name\":\"Web UI\"") != std::string::npos &&
          web.find("\"entity_category\":\"diagnostic\"") != std::string::npos &&
          web.find("\"state_topic\":\"odelic/odelic-6446/url\"") != std::string::npos);
+  const std::string board = mqtt_payload::board_config(topics, "odelic-6446", url);
+  assert(board.find("\"name\":\"Board\"") != std::string::npos &&
+         board.find("\"entity_category\":\"diagnostic\",\"icon\":\"mdi:chip\"") != std::string::npos &&
+         board.find("\"state_topic\":\"odelic/odelic-6446/board\"") != std::string::npos &&
+         board.find("\"availability_topic\":\"odelic/odelic-6446/status\"") != std::string::npos);
+  assert(topics.board() == "odelic/odelic-6446/board" && mqtt_payload::board() == "ESP32-C5");
   const std::string bridge = mqtt_payload::bridge_config(topics, "odelic-6446", "");
   assert(bridge.find("\"name\":\"ODELIC MQTT Bridge\",\"manufacturer\":\"ESP32\",\"model\":\"ESP32-C5\"}") !=
              std::string::npos &&  // no address yet: no configuration_url

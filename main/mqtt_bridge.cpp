@@ -98,11 +98,13 @@ static void announce() {
   const std::string url = web_url(), id = mqtt_payload::bridge_identifier(s_id);
   publish(s_topics.status(), "online", true);
   publish(s_topics.url(), url, true);
+  publish(s_topics.board(), mqtt_payload::board(), true);
   publish("homeassistant/light/" + id + "/config", mqtt_payload::light_config(s_topics, s_id, url), true);
   publish("homeassistant/binary_sensor/" + id + "_state/config", mqtt_payload::light_sensor_config(s_topics, s_id, url),
           true);
   publish("homeassistant/binary_sensor/" + id + "/config", mqtt_payload::bridge_config(s_topics, s_id, url), true);
   publish("homeassistant/sensor/" + id + "/config", mqtt_payload::url_config(s_topics, s_id, url), true);
+  publish("homeassistant/sensor/" + id + "_board/config", mqtt_payload::board_config(s_topics, s_id, url), true);
   // Earlier versions announced every fixture as a device of its own. Those messages are retained on the broker, so
   // clear them (an empty retained payload removes a Home Assistant entity).
   for (size_t i = 0; i < MAX_FIXTURES; i++) {

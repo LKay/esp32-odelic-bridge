@@ -328,14 +328,15 @@ A firmware variant that exposes the fixtures to a Zigbee coordinator. Built for 
 ## MQTT
 A firmware variant for Home Assistant through an MQTT broker. It uses MQTT discovery: one device, **ODELIC MQTT
 Bridge** (manufacturer `ESP32`, model the chip name), with these entities: **Light** (on/off, brightness, colour temperature), **Light state** (a binary sensor, On/Off),
-and the diagnostics **Connection** and **Web UI** (the page's address, which is also the device's **Visit** link).
+and the diagnostics **Connection**, **Board** (the chip) and **Web UI** (the page's address, which is also the device's **Visit** link).
 Zigbee and Matter expose the light only: ZHA and Home Assistant's Matter integration cannot show a web address. The MQTT section of the web
 page takes the broker host, port, user and password, and the security mode: none, TLS verifying the broker (a pasted
 CA certificate, or the built-in public CAs when blank), or TLS with a client certificate. **Test connection** tries the
 typed values before saving.
 
 - **Topics** (`odelic-XXXX` is the device name): `odelic/odelic-XXXX/light/set` (commands, JSON), `.../light/state`
-  (retained state), `odelic/odelic-XXXX/url` (the web page), `.../light/available` (at least one fixture reachable) and `odelic/odelic-XXXX/status` (the
+  (retained state), `odelic/odelic-XXXX/url` (the web page),
+  `odelic/odelic-XXXX/board` (the chip, e.g. `ESP32-C5`), `.../light/available` (at least one fixture reachable) and `odelic/odelic-XXXX/status` (the
   bridge, with a last will).
 - Only confirmed readings are published, and only changes.
 - Seven quick BOOT clicks clear the broker settings; Wi-Fi, lighting ID and fixtures are kept.
