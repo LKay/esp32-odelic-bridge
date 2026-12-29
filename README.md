@@ -319,15 +319,33 @@ A firmware variant that exposes the fixtures to a Zigbee coordinator. Built for 
 - **Build:** the Zigbee SDK is `espressif/esp-zigbee-lib` 2.1.1 (the "ezb_" API), the line that supports the ESP32-C5
   as well as the C6. Espressif recommends ESP-IDF 5.5; the builder image uses 6.0, which works but is not what the SDK
   documents. It stores its network in the `zb_storage` partition.
-- **Not checked:** whether Zigbee2MQTT needs a converter for this model; how a coordinator's colour temperature
+- **Diagnostics:** the Basic cluster carries the chip (`ProductCode`) and the web page's address (`ProductURL`).
+- **Not checked:** how a coordinator's colour temperature
   transitions reach the fixtures (each intermediate value becomes a Bluetooth command); behaviour of the single
   radio shared by Zigbee, Bluetooth and Wi-Fi under load.
+
+### Zigbee2MQTT
+
+Zigbee2MQTT's automatic definition adds effect and power-on settings that the bridge does not have, and no
+diagnostics. Install the external converter so that the device has a light, a "Light state" binary sensor and the
+diagnostics "Board" and "Web UI":
+
+1. In Zigbee2MQTT open **Settings > Dev console > External converters**.
+2. Add a converter named `odelic-bridge.mjs`, paste the content of
+   [zigbee2mqtt/odelic-bridge.mjs](zigbee2mqtt/odelic-bridge.mjs) and save. (Copying the file to
+   `external_converters/` in the Zigbee2MQTT data folder does the same.)
+3. Restart Zigbee2MQTT.
+4. Open the device and press **Reconfigure**.
+5. If old entities (effect, power-on behaviour, ...) are still in Home Assistant, delete them there.
+
+Repeat steps 2 and 3 when the converter file in this repository changes. Zigbee2MQTT also adds its own link quality
+sensor, which Home Assistant leaves disabled.
 
 ## MQTT
 A firmware variant for Home Assistant through an MQTT broker. It uses MQTT discovery: one device, **ODELIC MQTT
 Bridge** (manufacturer `ESP32`, model the chip name), with these entities: **Light** (on/off, brightness, colour temperature), **Light state** (a binary sensor, On/Off),
 and the diagnostics **Connection**, **Board** (the chip) and **Web UI** (the page's address, which is also the device's **Visit** link).
-Zigbee and Matter expose the light only: ZHA and Home Assistant's Matter integration cannot show a web address. The MQTT section of the web
+Matter exposes the light only, as does Zigbee without the converter above. The MQTT section of the web
 page takes the broker host, port, user and password, and the security mode: none, TLS verifying the broker (a pasted
 CA certificate, or the built-in public CAs when blank), or TLS with a client certificate. **Test connection** tries the
 typed values before saving.
@@ -478,6 +496,7 @@ Repository layout:
 | Path | Contents |
 |---|---|
 | `main/` | the firmware (table above) |
+| `zigbee2mqtt/` | Zigbee2MQTT external converter |
 | `components/zigbee_sdk/` | brings the Zigbee SDK into the Zigbee build only |
 | `config/` | `sdkconfig.<flavor>.defaults` (one per firmware), the partition tables, and `boards/` (one preset per board) |
 | `docker/` | `Dockerfile` (builds the firmware) and `Dockerfile.builder` (ESP-IDF and esp-matter image) |
