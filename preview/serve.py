@@ -31,7 +31,8 @@ def render(binary, mode, body=b"", message="", flavor="matter"):
 
 
 def handler(binary, start_mode, flavor):
-    state = {"mode": start_mode, "saved": b""}
+    state = {"mode": start_mode, "saved": b"", "on": False}
+    light = lambda: json.dumps({"known": state["mode"] == "normal", "on": state["on"], "busy": False}).encode()
     show = lambda mode, body, message="": render(binary, mode, body, message, flavor)
 
     class Handler(BaseHTTPRequestHandler):
@@ -43,12 +44,17 @@ def handler(binary, start_mode, flavor):
             self.wfile.write(data)
 
         def do_GET(self):
+            if self.path == "/light":
+                return self.reply(light(), "application/json")
             if self.path.split("?")[0] != "/":
                 return self.reply(b"Not found", "text/plain", 404)
             self.reply(show(state["mode"], state["saved"])[1])
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.path == "/light":
+                state["on"] = body == b"action=on"
+                return self.reply(light(), "application/json")
             if self.path == "/scan":
                 return self.reply(json.dumps({"scanning": False, "devices": DEVICES}).encode(), "application/json")
             if self.path == "/save":

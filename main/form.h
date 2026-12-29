@@ -218,6 +218,8 @@ static const char *const STYLE =
     "input,select,textarea,button{display:block;width:100%;box-sizing:border-box;font:inherit;padding:.5rem}"
     "input[type=checkbox]{display:inline;width:auto}fieldset{margin:1rem 0;min-width:0}button{margin:.5rem 0}"
     "svg{display:block;width:100%;max-width:16rem;margin:1rem auto}[hidden]{display:none}"
+    "legend{font-size:1.25rem;font-weight:bold}svg#bulb{width:8rem;fill:#888}svg#bulb.on{fill:#f5a000}"
+    "svg#bulb.off{fill:#455a64}"
     "input[readonly]{background:#eee;color:#555}"
     "textarea{font:12px monospace}"
     ".secret{display:flex;gap:.5rem;margin-bottom:.5rem}.secret input{flex:1;min-width:0}"
@@ -312,6 +314,37 @@ if (mqttTest) mqttTest.onclick = async () => {
   } catch (e) { result.textContent = 'FAILED: the device did not answer (' + e.message + ').'; }
   mqttTest.disabled = false;
 };
+const bulb = $('#bulb'), lightButton = $('#lightbtn');
+// Material Icons "lightbulb", filled and outlined (Apache-2.0).
+const LIT = 'M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 ' +
+  '1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z';
+const UNLIT = 'M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 ' +
+  '.55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7zm2.85 11.1-.85.6V16h-4v-2.3l-.85-.6' +
+  'C7.8 12.16 7 10.63 7 9c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.63-.8 3.16-2.15 4.1z';
+let lit = false;
+function showLight(l) {
+  lit = l.on;
+  bulb.setAttribute('class', !l.known ? '' : l.on ? 'on' : 'off');
+  bulb.firstChild.setAttribute('d', l.known && l.on ? LIT : UNLIT);
+  bulb.setAttribute('aria-label', !l.known ? 'State unknown' : l.on ? 'On' : 'Off');
+  // While busy, l.on is still the state being left.
+  lightButton.textContent = l.busy ? (l.on ? 'Turning off...' : 'Turning on...') : l.on ? 'Turn off' : 'Turn on';
+  lightButton.disabled = !l.known || l.busy;
+}
+async function lightFetch(options) {
+  try {
+    const r = await fetch('/light', {cache: 'no-store', ...options});
+    if (r.ok) showLight(await r.json());
+  } catch (e) {}  // the next poll tries again
+}
+lightButton.onclick = () => {
+  lightButton.disabled = true;
+  lightButton.textContent = lit ? 'Turning off...' : 'Turning on...';
+  lightFetch({method: 'POST', body: new URLSearchParams({action: lit ? 'off' : 'on'})});
+};
+showLight({known: false});
+lightFetch();
+setInterval(lightFetch, 2000);
 const macs = $('#macs'), random = $('#random');
 // Adds each found light as a new line (unless already listed) and remembers the random-type ones.
 function addFound(devices) {
@@ -444,6 +477,10 @@ template<typename Emit> void page_to(const AppConfig &c, const PageState &state,
   if (!state.message.empty())
     p += "<p><strong>" + text::html_escape(state.message) + "</strong></p>";
 
+  p += "<fieldset><legend>Lights</legend><svg id=\"bulb\" viewBox=\"0 0 24 24\" role=\"img\" "
+       "aria-label=\"State unknown\"><path/></svg><button type=\"button\" id=\"lightbtn\" disabled>Turn on</button>"
+       "</fieldset><fieldset><legend>Setup</legend>";
+
   if (!state.mqtt) {
     p += state.zigbee ? "<h2>Zigbee network</h2>" : "<h2>Matter pairing</h2>";
     emit(p);
@@ -496,12 +533,11 @@ template<typename Emit> void page_to(const AppConfig &c, const PageState &state,
        text::html_escape(macs) + "</textarea></label><input type=\"hidden\" id=\"random\" name=\"random\" value=\"" +
        random + "\">";
   if (state.matter_running)
-    p += "<fieldset><legend>Find new lights</legend><p>Scanning restarts the bridge in setup mode. Save other changes "
-         "first.</p><button type=\"button\" id=\"rescan\">Scan for Odelic lights</button><p id=\"rescanstatus\"></p>"
-         "</fieldset>";
+    p += "<h3>Find new lights</h3><p>Scanning restarts the bridge in setup mode. Save other changes "
+         "first.</p><button type=\"button\" id=\"rescan\">Scan for Odelic lights</button><p id=\"rescanstatus\"></p>";
   else
     p += "<button type=\"button\" id=\"scan\">Scan for Odelic lights</button><p id=\"scanstatus\"></p>";
-  p += "<h2>Save</h2><button>Save and restart</button></form>";
+  p += "<h2>Save</h2><button>Save and restart</button></form></fieldset>";
   p += "<script>";
   emit(p);
   emit(SCRIPT);

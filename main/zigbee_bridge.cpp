@@ -17,8 +17,8 @@
 #include <nvs_flash.h>
 #include "ble_scan.h"
 #include "config.h"
-#include "group.h"
 #include "led.h"
+#include "light.h"
 #include "odelic_ble.h"
 #include "protocol.h"
 #include "zigbee_payload.h"
@@ -64,7 +64,6 @@ static std::atomic<int64_t> s_window_end_us{0};  // end of the search for a netw
 static std::atomic<bool> s_mirroring{false};
 static std::atomic<const char *> s_message{"Pairing is off."};
 
-static odelic::GroupTracker<MAX_FIXTURES> s_group;
 
 // ZCL character strings for the Basic cluster: a length byte, then the text.
 static char s_manufacturer[1 + zigbee_payload::ZCL_STRING_MAX_CHARS];
@@ -187,7 +186,7 @@ template<typename T> static void write_attribute(uint16_t cluster, uint16_t attr
 
 // BLE worker task. Same aggregation as the Matter and MQTT firmwares: one state for the whole group.
 static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status &actual) {
-  const odelic::Group group = s_group.update(slot, reachable, actual, fixture_configured);
+  const odelic::Group group = light_update(slot, reachable, actual);
   if (!s_stack_ready || !group.reachable || !group.status.known)
     return;
   if (!esp_zigbee_lock_acquire(pdMS_TO_TICKS(LOCK_TIMEOUT_MS)))

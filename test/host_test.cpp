@@ -213,6 +213,14 @@ int main() {
   assert(group.reachable && !group.status.on);
   group = tracker.update(1, true, fixtures[1], configured);
   assert(group.status.on && tracker.current(configured).status.color == 12);
+  // a web command is busy until the group reads as asked, or times out
+  odelic::Toggle toggle{true, true, 4294967000u};  // the timeout spans the 32-bit wrap
+  odelic::Group off_group{true, {}};
+  off_group.status.known = true;
+  assert(toggle.busy(off_group, 100) && !toggle.busy(off_group, 4294967000u + odelic::TOGGLE_TIMEOUT_MS));
+  toggle = {true, true, 0};
+  off_group.status.on = true;
+  assert(!toggle.busy(off_group, 1) && !toggle.pending);
   // seven quick clicks start over; holds, slow clicks and fewer clicks do not
   button::Clicks clicks;
   uint32_t at = 10000;
@@ -245,6 +253,8 @@ int main() {
   char tiny[6] = {'x', 'x', 'x', 'x', 'x', 'x'};
   assert(!zigbee_payload::zcl_string("ODELIC", tiny, sizeof(tiny)) && tiny[0] == 'x');  // no room for the length byte
   assert(!zigbee_payload::zcl_string("0123456789012345678901234567890123", zcl, sizeof(zcl)));  // over 32 characters
+  assert(matter_page.find("<legend>Lights</legend>") < matter_page.find("<legend>Setup</legend>"));
+  assert(matter_page.find("id=\"lightbtn\"") != std::string::npos);
   // the Zigbee page: joining a network, no code or QR, MQTT section absent
   form::PageState zigbee_state{true, "", "", "NETWORK"};
   zigbee_state.zigbee = true;

@@ -3,6 +3,7 @@
 // lighting ID and are used together.
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <mutex>
 #include "protocol.h"
 
@@ -37,6 +38,21 @@ inline Group aggregate(const protocol::Status *actual, const bool *reachable, co
   }
   return g;
 }
+
+// An on/off command from the web page that the fixtures have not confirmed yet. It ends when the group reads as asked,
+// or after the timeout: a failed command then falls back to the reported state.
+constexpr uint32_t TOGGLE_TIMEOUT_MS = 10000;  // chosen policy: a released connection takes 3-4 s to come back
+
+struct Toggle {
+  bool pending = false, target = false;
+  uint32_t since_ms = 0;
+  bool busy(const Group &group, uint32_t now_ms) {
+    if (pending && (now_ms - since_ms >= TOGGLE_TIMEOUT_MS ||
+                    (group.reachable && group.status.known && group.status.on == target)))
+      pending = false;
+    return pending;
+  }
+};
 
 // The latest reading of each of the N fixtures, kept by the BLE worker and read by the bridge, as one Group.
 // `configured(slot)` tells whether a slot holds a fixture; a configured fixture that has not reported yet is left out.

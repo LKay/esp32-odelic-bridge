@@ -21,6 +21,7 @@
 #include "ble_scan.h"
 #include "config.h"
 #include "form.h"
+#include "light.h"
 #if !defined(ODELIC_MQTT) && !defined(ODELIC_ZIGBEE)
 #include "matter_bridge.h"
 #include "pairing.h"
@@ -345,6 +346,31 @@ static esp_err_t mqtt_test_handler(httpd_req_t *req) {
 }
 #endif
 
+static esp_err_t send_light(httpd_req_t *req) {
+  const LightStatus l = light_status();
+  const auto flag = [](bool v) { return std::string(v ? "true" : "false"); };
+  const std::string json = "{\"known\":" + flag(l.known) + ",\"on\":" + flag(l.on) + ",\"busy\":" + flag(l.busy) + "}";
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_hdr(req, "Connection", "close");
+  return finish(req, httpd_resp_send(req, json.c_str(), json.size()));
+}
+
+// Reading the state does not count as activity: an open page must not keep setup mode alive for ever.
+static esp_err_t light_get_handler(httpd_req_t *req) { return send_light(req); }
+
+static esp_err_t light_post_handler(httpd_req_t *req) {
+  form::Fields fields;
+  if (!read_form(req, fields))
+    return ESP_OK;
+  const std::string action = fields["action"];
+  if (action != "on" && action != "off")
+    return send_text(req, "400 Bad Request", "action must be on or off");
+  if (bridge_running())
+    light_set(action == "on");
+  return send_light(req);
+}
+
 static esp_err_t scan_handler(httpd_req_t *req) {
   form::Fields fields;
   if (!read_form(req, fields))
@@ -403,6 +429,8 @@ void web_ui_start() {
 #ifdef ODELIC_MQTT
   route(server, "/mqtt-test", HTTP_POST, mqtt_test_handler);
 #endif
+  route(server, "/light", HTTP_GET, light_get_handler);
+  route(server, "/light", HTTP_POST, light_post_handler);
   route(server, "/scan", HTTP_POST, scan_handler);
   route(server, "/setup-mode", HTTP_POST, setup_mode_handler);
   s_last_activity = esp_timer_get_time();

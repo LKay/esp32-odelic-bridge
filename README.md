@@ -369,6 +369,7 @@ connections was not established: in one test a fixture accepted the board while 
 | Section | What it does |
 |---|---|
 | Title | the firmware version (from [version.txt](version.txt)) |
+| Lights | a bulb icon showing on or off and a button that toggles all fixtures; disabled until their state has been read (always in setup mode) |
 | Pairing | Matter: QR code, pairing code, number of paired hubs and the pairing window button. Zigbee: the network, and the button that looks for one. Not shown for MQTT |
 | MQTT | MQTT firmware: the broker and its security |
 | Wi-Fi | network name, security type, password, and for enterprise networks username, optional anonymous identity and CA certificate |
@@ -454,6 +455,7 @@ sanitizers. They need no ESP-IDF. Format C++ with `clang-format -style=file -i` 
 | Path (in `main/`) | Contents |
 |---|---|
 | `app_main.cpp`, `button.h` | start-up, mode selection, button gestures |
+| `light.*` | the group as one light: state and on/off commands, shared by the firmwares and the web page |
 | `led.*`, `board.*` | status LED patterns, antenna switch setup |
 | `settings.h`, `config.*` | stored configuration (NVS); keep the layout, changing it discards saved settings |
 | `wifi_net.*` | hotspot and network connection |

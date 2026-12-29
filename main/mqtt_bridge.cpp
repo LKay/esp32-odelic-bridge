@@ -15,7 +15,7 @@
 #include <mqtt_client.h>
 #include "ble_scan.h"
 #include "config.h"
-#include "group.h"
+#include "light.h"
 #include "mqtt_payload.h"
 #include "odelic_ble.h"
 
@@ -26,7 +26,6 @@ static std::atomic<bool> s_running{false}, s_connected{false};
 static esp_mqtt_client_handle_t s_client;
 static std::mutex s_mutex;  // guards the status text and the last published values
 static std::string s_status = "Not started";
-static odelic::GroupTracker<MAX_FIXTURES> s_group;
 static std::string s_id;  // "odelic-XXXX", from the Wi-Fi MAC like the host name
 static mqtt_payload::Topics s_topics;
 static std::string s_uri;
@@ -61,7 +60,7 @@ static void publish(const std::string &topic, const std::string &payload, bool r
 // force: send even if unchanged (after connecting, when the broker may have lost the retained values).
 static std::string s_last_available, s_last_state;  // guarded by s_mutex
 static void publish_group(bool force = false) {
-  const odelic::Group group = s_group.current(fixture_configured);
+  const odelic::Group group = light_group();
   // An acknowledgement is not state: only a confirmed readback is published. And only changes: with a read every
   // second per fixture, repeating an unchanged state would flood the broker.
   const std::string available = group.reachable ? "online" : "offline";
@@ -79,7 +78,7 @@ static void publish_group(bool force = false) {
 
 // BLE worker task.
 static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status &actual) {
-  s_group.update(slot, reachable, actual, fixture_configured);
+  light_update(slot, reachable, actual);
   publish_group();
 }
 

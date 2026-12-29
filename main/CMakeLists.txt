@@ -1,5 +1,5 @@
 # Sources shared by all firmwares; the flavour-specific ones are added below (see ODELIC_FLAVOR in ../CMakeLists.txt).
-set(common_sources app_main.cpp ble_scan.cpp board.cpp config.cpp led.cpp odelic_ble.cpp web_ui.cpp wifi_net.cpp)
+set(common_sources app_main.cpp ble_scan.cpp board.cpp config.cpp led.cpp light.cpp odelic_ble.cpp web_ui.cpp wifi_net.cpp)
 
 if(ODELIC_FLAVOR STREQUAL "matter")
     idf_component_register(SRCS ${common_sources} matter_bridge.cpp pairing.cpp thread_route.cpp

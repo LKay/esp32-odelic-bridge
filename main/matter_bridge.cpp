@@ -20,7 +20,7 @@
 #include <platform/ConfigurationManager.h>
 #include <platform/DeviceInstanceInfoProvider.h>
 #include "config.h"
-#include "group.h"
+#include "light.h"
 #include "led.h"
 #include "odelic_ble.h"
 #include "pairing.h"
@@ -33,7 +33,6 @@ using namespace chip::app::Clusters;
 static const char *TAG = "bridge";
 // The single proxy light that represents all fixtures. The fixtures are not exposed one by one.
 static uint16_t s_light_endpoint;
-static odelic::GroupTracker<MAX_FIXTURES> s_group;
 static std::atomic<bool> s_accept{false};
 static std::atomic<bool> s_running{false};
 // Pairing is always on: the pairing window is opened again whenever it closes, so a hub can always share the device.
@@ -82,7 +81,7 @@ static void report(uint16_t endpoint, uint32_t cluster, uint32_t attr, esp_matte
 // BLE worker task: mirror the confirmed state of the fixtures, as one group, into the proxy light.
 // report() does not call attribute_cb.
 static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status &actual) {
-  const odelic::Group group = s_group.update(slot, reachable, actual, fixture_configured);
+  const odelic::Group group = light_update(slot, reachable, actual);
   const uint16_t ep = s_light_endpoint;
   if (!ep || !group.reachable || !group.status.known)
     return;
