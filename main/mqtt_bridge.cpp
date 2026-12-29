@@ -99,8 +99,8 @@ static void announce() {
   publish(s_topics.status(), "online", true);
   publish(s_topics.url(), url, true);
   publish("homeassistant/light/" + id + "/config", mqtt_payload::light_config(s_topics, s_id, url), true);
-  publish("homeassistant/binary_sensor/" + id + "_state/config",
-          mqtt_payload::light_sensor_config(s_topics, s_id, url), true);
+  publish("homeassistant/binary_sensor/" + id + "_state/config", mqtt_payload::light_sensor_config(s_topics, s_id, url),
+          true);
   publish("homeassistant/binary_sensor/" + id + "/config", mqtt_payload::bridge_config(s_topics, s_id, url), true);
   publish("homeassistant/sensor/" + id + "/config", mqtt_payload::url_config(s_topics, s_id, url), true);
   // Earlier versions announced every fixture as a device of its own. Those messages are retained on the broker, so

@@ -13,8 +13,8 @@ void config_load();
 esp_err_t config_save();  // saves g_config
 esp_err_t config_save(const AppConfig &config);
 esp_err_t config_save_web_pass(const std::string &pass);  // empty removes it
-std::string config_load_ca();                      // empty when none is stored
-esp_err_t config_save_ca(const std::string &pem);  // empty removes it
+std::string config_load_ca();                             // empty when none is stored
+esp_err_t config_save_ca(const std::string &pem);         // empty removes it
 // MQTT firmware: settings and PEM files, in NVS keys of their own (see MqttConfig).
 enum class MqttPem { CA, CLIENT_CERT, CLIENT_KEY };
 MqttConfig config_load_mqtt();

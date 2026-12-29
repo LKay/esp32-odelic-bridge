@@ -12,7 +12,7 @@
 
 // Web page password, user "admin". Stored in its own NVS key, so AppConfig keeps its layout. Chosen policy.
 constexpr size_t WEB_PASS_MIN = 8, WEB_PASS_MAX = 64;  // bytes
-constexpr char MANUFACTURER[] = "ESP32";  // what hubs show the device as made by
+constexpr char MANUFACTURER[] = "ESP32";               // what hubs show the device as made by
 
 constexpr size_t MAX_FIXTURES = 10;
 constexpr size_t MAX_CA_CERT = 3500;    // PEM bytes, stored separately from AppConfig

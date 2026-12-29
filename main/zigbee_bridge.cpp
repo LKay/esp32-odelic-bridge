@@ -64,7 +64,6 @@ static std::atomic<int64_t> s_window_end_us{0};  // end of the search for a netw
 static std::atomic<bool> s_mirroring{false};
 static std::atomic<const char *> s_message{"Pairing is off."};
 
-
 // ZCL character strings for the Basic cluster: a length byte, then the text.
 static char s_manufacturer[1 + zigbee_payload::ZCL_STRING_MAX_CHARS];
 static char s_model[1 + zigbee_payload::ZCL_STRING_MAX_CHARS];
