@@ -180,16 +180,29 @@ int main() {
   const uint8_t addr[6] = {0xe6, 0x52, 0xb3, 0x7f, 0xc5, 0xec};
   assert(mqtt_payload::mac_hex(addr) == "ecc57fb352e6");
   // one light for the whole bridge, inside one device, with no fixture devices
-  const std::string light = mqtt_payload::light_config(topics, "odelic-6446");
-  assert(light.find("\"unique_id\":\"odelic_bridge_odelic-6446_light\"") != std::string::npos &&
+  const std::string url = "http://192.168.1.50/";
+  const std::string light = mqtt_payload::light_config(topics, "odelic-6446", url);
+  assert(light.find("\"name\":\"Light\",") != std::string::npos &&
+         light.find("\"unique_id\":\"odelic_bridge_odelic-6446_light\"") != std::string::npos &&
          light.find("\"command_topic\":\"odelic/odelic-6446/light/set\"") != std::string::npos &&
          light.find("\"min_kelvin\":2700") != std::string::npos &&
          light.find("\"max_kelvin\":6500") != std::string::npos &&
          light.find("\"identifiers\":[\"odelic_bridge_odelic-6446\"]") != std::string::npos &&
-         light.find("via_device") == std::string::npos);
-  const std::string bridge = mqtt_payload::bridge_config(topics, "odelic-6446");
-  assert(bridge.find("\"name\":\"ODELIC MQTT Bridge\",\"manufacturer\":\"ESP32\",\"model\":\"ESP32-C5\"") != std::string::npos &&
-         bridge.find("\"identifiers\":[\"odelic_bridge_odelic-6446\"]") != std::string::npos);
+         light.find("\"configuration_url\":\"http://192.168.1.50/\"") != std::string::npos &&
+         light.find("\"icon\"") == std::string::npos && light.find("via_device") == std::string::npos);
+  const std::string sensor = mqtt_payload::light_sensor_config(topics, "odelic-6446", url);
+  assert(sensor.find("\"name\":\"Light state\"") != std::string::npos &&
+         sensor.find("\"device_class\":\"light\"") != std::string::npos &&
+         sensor.find("\"value_template\":\"{{ value_json.state }}\"") != std::string::npos &&
+         sensor.find("\"icon\"") == std::string::npos);
+  const std::string web = mqtt_payload::url_config(topics, "odelic-6446", url);
+  assert(web.find("\"name\":\"Web UI\"") != std::string::npos &&
+         web.find("\"entity_category\":\"diagnostic\"") != std::string::npos &&
+         web.find("\"state_topic\":\"odelic/odelic-6446/url\"") != std::string::npos);
+  const std::string bridge = mqtt_payload::bridge_config(topics, "odelic-6446", "");
+  assert(bridge.find("\"name\":\"ODELIC MQTT Bridge\",\"manufacturer\":\"ESP32\",\"model\":\"ESP32-C5\"}") !=
+             std::string::npos &&  // no address yet: no configuration_url
+         bridge.find("\"name\":\"Connection\"") != std::string::npos);
   // the group state: on if any reachable fixture is on; levels from the first fixture that is on
   odelic::protocol::Status fixtures[3] = {};
   bool reachable[3] = {true, true, true}, used[3] = {true, true, false};

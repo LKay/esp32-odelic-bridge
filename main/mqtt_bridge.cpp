@@ -12,6 +12,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/event_groups.h>
 #include <esp_mac.h>
+#include <esp_netif.h>
 #include <mqtt_client.h>
 #include "ble_scan.h"
 #include "config.h"
@@ -82,12 +83,26 @@ static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status
   publish_group();
 }
 
+// The web page's address on the current network, or "" when there is none.
+static std::string web_url() {
+  esp_netif_ip_info_t ip = {};
+  esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (!sta || esp_netif_get_ip_info(sta, &ip) != ESP_OK || !ip.ip.addr)
+    return "";
+  char url[32];
+  snprintf(url, sizeof(url), "http://" IPSTR "/", IP2STR(&ip.ip));
+  return url;
+}
+
 static void announce() {
+  const std::string url = web_url(), id = mqtt_payload::bridge_identifier(s_id);
   publish(s_topics.status(), "online", true);
-  publish("homeassistant/binary_sensor/" + mqtt_payload::bridge_identifier(s_id) + "/config",
-          mqtt_payload::bridge_config(s_topics, s_id), true);
-  publish("homeassistant/light/" + mqtt_payload::bridge_identifier(s_id) + "/config",
-          mqtt_payload::light_config(s_topics, s_id), true);
+  publish(s_topics.url(), url, true);
+  publish("homeassistant/light/" + id + "/config", mqtt_payload::light_config(s_topics, s_id, url), true);
+  publish("homeassistant/binary_sensor/" + id + "_state/config",
+          mqtt_payload::light_sensor_config(s_topics, s_id, url), true);
+  publish("homeassistant/binary_sensor/" + id + "/config", mqtt_payload::bridge_config(s_topics, s_id, url), true);
+  publish("homeassistant/sensor/" + id + "/config", mqtt_payload::url_config(s_topics, s_id, url), true);
   // Earlier versions announced every fixture as a device of its own. Those messages are retained on the broker, so
   // clear them (an empty retained payload removes a Home Assistant entity).
   for (size_t i = 0; i < MAX_FIXTURES; i++) {

@@ -100,35 +100,62 @@ struct Topics {
   std::string set() const { return base + "/light/set"; }
   std::string state() const { return base + "/light/state"; }
   std::string available() const { return base + "/light/available"; }  // at least one fixture is reachable
+  std::string url() const { return base + "/url"; }                    // the web page's address
 };
 
 inline std::string bridge_identifier(const std::string &id) { return "odelic_bridge_" + id; }
 
-// The device every entity belongs to: one device, no per-fixture devices.
-inline std::string device_json(const std::string &id) {
+// The device every entity belongs to: one device, no per-fixture devices. url: the web page, shown by Home Assistant
+// as the device's "Visit" link; "" leaves it out (it must be a valid URL).
+inline std::string device_json(const std::string &id, const std::string &url) {
   return "{\"identifiers\":[" + text::json_string(bridge_identifier(id)) +
          "],\"name\":\"ODELIC MQTT Bridge\",\"manufacturer\":" + text::json_string(MANUFACTURER) +
-         ",\"model\":" + text::json_string(text::chip_name(CONFIG_IDF_TARGET)) + "}";
+         ",\"model\":" + text::json_string(text::chip_name(CONFIG_IDF_TARGET)) +
+         (url.empty() ? "" : ",\"configuration_url\":" + text::json_string(url)) + "}";
 }
 
-inline std::string light_config(const Topics &t, const std::string &id) {
-  const std::string uid = bridge_identifier(id) + "_light";
-  return "{\"name\":\"Lights\",\"unique_id\":" + text::json_string(uid) +
-         ",\"schema\":\"json\",\"command_topic\":" + text::json_string(t.set()) +
-         ",\"state_topic\":" + text::json_string(t.state()) +
-         ",\"availability_mode\":\"all\",\"availability\":[{\"topic\":" + text::json_string(t.status()) +
-         "},{\"topic\":" + text::json_string(t.available()) +
-         "}],\"brightness\":true,\"supported_color_modes\":[\"color_temp\"],\"min_kelvin\":" +
-         std::to_string(odelic::protocol::KELVIN_WARM) +
-         ",\"max_kelvin\":" + std::to_string(odelic::protocol::KELVIN_COOL) + ",\"device\":" + device_json(id) + "}";
+// What every entity has. No "icon" on the light ones: Home Assistant's own icons follow the state.
+inline std::string entity(const std::string &id, const std::string &url, const char *name, const char *suffix,
+                          const std::string &rest) {
+  return "{\"name\":" + text::json_string(name) +
+         ",\"unique_id\":" + text::json_string(bridge_identifier(id) + suffix) + rest +
+         ",\"device\":" + device_json(id, url) + "}";
 }
 
-// The bridge's connection state, also a diagnostic entity inside the same device.
-inline std::string bridge_config(const Topics &t, const std::string &id) {
-  return "{\"name\":\"Connection\",\"unique_id\":" + text::json_string(bridge_identifier(id) + "_connection") +
-         ",\"device_class\":\"connectivity\",\"entity_category\":\"diagnostic\",\"state_topic\":" +
-         text::json_string(t.status()) +
-         ",\"payload_on\":\"online\",\"payload_off\":\"offline\",\"device\":" + device_json(id) + "}";
+// Available while the bridge is online and at least one fixture answers.
+inline std::string light_availability(const Topics &t) {
+  return ",\"availability_mode\":\"all\",\"availability\":[{\"topic\":" + text::json_string(t.status()) +
+         "},{\"topic\":" + text::json_string(t.available()) + "}]";
+}
+
+inline std::string light_config(const Topics &t, const std::string &id, const std::string &url) {
+  return entity(id, url, "Light", "_light",
+                ",\"schema\":\"json\",\"command_topic\":" + text::json_string(t.set()) +
+                    ",\"state_topic\":" + text::json_string(t.state()) + light_availability(t) +
+                    ",\"brightness\":true,\"supported_color_modes\":[\"color_temp\"],\"min_kelvin\":" +
+                    std::to_string(odelic::protocol::KELVIN_WARM) +
+                    ",\"max_kelvin\":" + std::to_string(odelic::protocol::KELVIN_COOL));
+}
+
+// Device class "light": Home Assistant shows On / Off. Reads the state out of the light's JSON.
+inline std::string light_sensor_config(const Topics &t, const std::string &id, const std::string &url) {
+  return entity(id, url, "Light state", "_state",
+                ",\"device_class\":\"light\",\"state_topic\":" + text::json_string(t.state()) +
+                    ",\"value_template\":\"{{ value_json.state }}\",\"payload_on\":\"ON\",\"payload_off\":\"OFF\"" +
+                    light_availability(t));
+}
+
+// Diagnostics: the bridge's connection state and the web page's address.
+inline std::string bridge_config(const Topics &t, const std::string &id, const std::string &url) {
+  return entity(id, url, "Connection", "_connection",
+                ",\"device_class\":\"connectivity\",\"entity_category\":\"diagnostic\",\"state_topic\":" +
+                    text::json_string(t.status()) + ",\"payload_on\":\"online\",\"payload_off\":\"offline\"");
+}
+
+inline std::string url_config(const Topics &t, const std::string &id, const std::string &url) {
+  return entity(id, url, "Web UI", "_url",
+                ",\"entity_category\":\"diagnostic\",\"icon\":\"mdi:web\",\"state_topic\":" +
+                    text::json_string(t.url()) + ",\"availability_topic\":" + text::json_string(t.status()));
 }
 
 inline std::string mac_hex(const uint8_t addr[6]) {
