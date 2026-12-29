@@ -12,13 +12,13 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/event_groups.h>
 #include <esp_mac.h>
-#include <esp_netif.h>
 #include <mqtt_client.h>
 #include "ble_scan.h"
 #include "config.h"
 #include "light.h"
 #include "mqtt_payload.h"
 #include "odelic_ble.h"
+#include "wifi_net.h"
 
 static const char *TAG = "mqtt";
 static constexpr int MQTT_QOS = 1;  // at least once: state and commands must not be lost, duplicates are harmless
@@ -83,19 +83,8 @@ static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status
   publish_group();
 }
 
-// The web page's address on the current network, or "" when there is none.
-static std::string web_url() {
-  esp_netif_ip_info_t ip = {};
-  esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-  if (!sta || esp_netif_get_ip_info(sta, &ip) != ESP_OK || !ip.ip.addr)
-    return "";
-  char url[32];
-  snprintf(url, sizeof(url), "http://" IPSTR "/", IP2STR(&ip.ip));
-  return url;
-}
-
 static void announce() {
-  const std::string url = web_url(), id = mqtt_payload::bridge_identifier(s_id);
+  const std::string url = wifi_web_url(), id = mqtt_payload::bridge_identifier(s_id);
   publish(s_topics.status(), "online", true);
   publish(s_topics.url(), url, true);
   publish(s_topics.board(), mqtt_payload::board(), true);
