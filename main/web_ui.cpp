@@ -430,6 +430,7 @@ void web_ui_start() {
   // The page is sent in chunks and the big strings live on the heap, so a small task stack is enough. Chosen policy to
   // keep RAM for Matter; raise it if the log ever reports a stack overflow in the httpd task.
   http.stack_size = 6144;
+  http.max_uri_handlers = 10;  // the Matter firmware registers 9; the default of 8 would abort at start-up
   http.max_open_sockets = 2;  // one browser page at a time; a third socket mostly held RAM
   http.lru_purge_enable = true;
   // The default 5 s is too short: Wi-Fi shares the radio with Bluetooth and Thread, so TCP retransmits can stall a
