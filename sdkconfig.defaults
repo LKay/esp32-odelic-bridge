@@ -3,8 +3,7 @@
 # project root: esp-matter's CMake loads it from there.
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
-# One large app partition, no OTA. All firmwares use the same nvs, phy_init and factory partitions (the Zigbee
-# firmware's partitions.zigbee.csv only replaces the last 24 KB), so a switch between them keeps the NVS settings.
+# One large app partition, no OTA, and one table for all firmwares, so a switch between them keeps the settings.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="config/partitions.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0xC000

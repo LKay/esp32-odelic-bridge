@@ -2,6 +2,7 @@
 #include <driver/gpio.h>
 #include <esp_err.h>
 #include <sdkconfig.h>
+#include <initializer_list>
 
 #if CONFIG_ODELIC_EXTERNAL_ANTENNA
 static constexpr int ANTENNA_LEVEL = 1;
@@ -22,4 +23,12 @@ static void drive(int pin, int level) {
 void board_init() {
   drive(CONFIG_ODELIC_RF_SWITCH_POWER_GPIO, 0);  // active low
   drive(CONFIG_ODELIC_ANTENNA_SELECT_GPIO, ANTENNA_LEVEL);
+}
+
+const esp_partition_t *board_zigbee_partition() {
+  for (const char *label : {"zb_storage", "fctry"})
+    if (const esp_partition_t *p =
+            esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS, label))
+      return p;
+  return nullptr;
 }

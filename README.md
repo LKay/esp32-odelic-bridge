@@ -220,11 +220,9 @@ Artifacts of a public repository can be downloaded by others, so never add real 
 With the board connected over USB: `make flash BOARD=xiao_esp32c5` (add `FLAVOR=...`), then
 `make monitor PORT=<port>`. If it does not connect, hold **BOOT** while plugging the board in.
 
-**Switching between Zigbee and another firmware.** The Zigbee firmware has a different partition table (`zb_storage`
-instead of Matter's `fctry`), so `-update.bin` alone is not enough. To keep the saved Wi-Fi, lighting ID and fixtures,
-flash the three parts `-bootloader.bin`, `-partition-table.bin` and `-update.bin` at their offsets (see
-`-flasher-args.json`); they leave the settings at `0x10000` alone. The merged `.bin` at `0x0` erases them. Matter and MQTT
-share a partition table, so an update file is enough between those two.
+**Switching between firmwares.** All three use one partition table, so write the other firmware's `-update.bin` at
+`0x20000` (`make flash BOARD=... FLAVOR=...`). Wi-Fi, lighting ID, fixtures, the web password, MQTT settings, Matter
+pairings and the Zigbee network are all kept for when you switch back; remove the device from a hub you no longer use.
 
 ### Browser flashing
 No tools to install: open Espressif's web flasher, **<https://espressif.github.io/esptool-js/>**, in desktop Chrome or
@@ -320,7 +318,7 @@ A firmware variant that exposes the fixtures to a Zigbee coordinator. Built for 
   endpoint 1, because the coordinator does not poll.
 - **Build:** the Zigbee SDK is `espressif/esp-zigbee-lib` 2.1.1 (the "ezb_" API), the line that supports the ESP32-C5
   as well as the C6. Espressif recommends ESP-IDF 5.5; the builder image uses 6.0, which works but is not what the SDK
-  documents. The partition table is `config/partitions.zigbee.csv`.
+  documents. It stores its network in the `zb_storage` partition.
 - **Not checked:** whether Zigbee2MQTT needs a converter for this model; how a coordinator's colour temperature
   transitions reach the fixtures (each intermediate value becomes a Bluetooth command); behaviour of the single
   radio shared by Zigbee, Bluetooth and Wi-Fi under load.
@@ -372,7 +370,7 @@ connections was not established: in one test a fixture accepted the board while 
 | Section | What it does |
 |---|---|
 | Title | the firmware version (from [version.txt](version.txt)) |
-| Lights | a bulb icon showing on or off and a button that toggles all fixtures; disabled until their state has been read (always in setup mode) |
+| Lights | a bulb icon showing on or off, a button that toggles all fixtures, and sliders for brightness (5-100 %) and colour temperature (2700-6500 K). Disabled until their state has been read (always in setup mode); the sliders also while the lights are off |
 | Pairing | Matter: QR code, pairing code, number of paired hubs and the pairing window button. Zigbee: the network, and the button that looks for one. Not shown for MQTT |
 | MQTT | MQTT firmware: the broker and its security |
 | Wi-Fi | network name, security type, password, and for enterprise networks username, optional anonymous identity and CA certificate |

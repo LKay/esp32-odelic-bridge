@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <cstring>
 #include <esp_log.h>
-#include <esp_partition.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <esp_zigbee.h>
@@ -16,6 +15,7 @@
 #include <freertos/task.h>
 #include <nvs_flash.h>
 #include "ble_scan.h"
+#include "board.h"
 #include "config.h"
 #include "led.h"
 #include "light.h"
@@ -44,9 +44,6 @@ static constexpr UBaseType_t ZIGBEE_TASK_PRIORITY = 5;  // the priority of Espre
 // found again at the next read, because only differences are written.
 static constexpr uint32_t LOCK_TIMEOUT_MS = 100;
 static constexpr uint64_t RESET_DELAY_US = 1500000;  // lets the web page receive its reply before the reset
-// The stack keeps the joined network in this NVS partition (see config/partitions.zigbee.csv). Erasing it makes the
-// device factory new.
-static constexpr const char *STORAGE_PARTITION = "zb_storage";
 
 // The coordinator (ZHA, Zigbee2MQTT) is always network address 0x0000 and, in both, serves endpoint 1.
 static constexpr uint16_t COORDINATOR_SHORT_ADDRESS = 0x0000;
@@ -290,10 +287,9 @@ static void retry_cb(void *) {
 }
 
 static void erase_stored_network() {
-  const esp_partition_t *storage =
-      esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS, STORAGE_PARTITION);
+  const esp_partition_t *storage = board_zigbee_partition();
   if (!storage || esp_partition_erase_range(storage, 0, storage->size) != ESP_OK)
-    ESP_LOGW(TAG, "could not erase the %s partition", STORAGE_PARTITION);
+    ESP_LOGW(TAG, "could not erase the stored Zigbee network");
 }
 
 // Leaves the network, forgets it and restarts. Runs from a timer, some time after the request.
@@ -389,8 +385,8 @@ static void zigbee_task(void *) {
   config.device_config.device_type = EZB_NWK_DEVICE_TYPE_ROUTER;
   config.device_config.install_code_policy = false;  // a plain network key exchange, as for most lights
   config.device_config.zczr_config.max_children = MAX_CHILDREN;
-  config.platform_config.storage_partition_name = STORAGE_PARTITION;
-  config.platform_config.radio_config.radio_mode = ESP_ZIGBEE_RADIO_MODE_NATIVE;  // the SoC's own 802.15.4 radio
+  config.platform_config.storage_partition_name = board_zigbee_partition()->label;  // checked at start
+  config.platform_config.radio_config.radio_mode = ESP_ZIGBEE_RADIO_MODE_NATIVE;    // the SoC's own 802.15.4 radio
   ESP_ERROR_CHECK(esp_zigbee_init(&config));
   ezb_aps_secur_enable_distributed_security(false);  // join centralized networks, the ones coordinators form
   ESP_ERROR_CHECK(ezb_bdb_set_primary_channel_set(zigbee_payload::CHANNEL_MASK_2G4_ALL));
@@ -411,11 +407,13 @@ void zigbee_bridge_run() {
   // The partition belongs to the Zigbee stack alone, and on a board that ran the Matter firmware it sits where that
   // firmware's fctry partition was, so whatever is there and cannot be used as NVS is erased: the device is then
   // factory new.
-  esp_err_t err = nvs_flash_init_partition(STORAGE_PARTITION);
+  const esp_partition_t *storage = board_zigbee_partition();
+  ESP_ERROR_CHECK(storage ? ESP_OK : ESP_ERR_NOT_FOUND);
+  esp_err_t err = nvs_flash_init_partition(storage->label);
   if (err != ESP_OK) {
-    ESP_LOGW(TAG, "the %s partition is not usable (%s), erasing it", STORAGE_PARTITION, esp_err_to_name(err));
-    ESP_ERROR_CHECK(nvs_flash_erase_partition(STORAGE_PARTITION));
-    err = nvs_flash_init_partition(STORAGE_PARTITION);
+    ESP_LOGW(TAG, "the %s partition is not usable (%s), erasing it", storage->label, esp_err_to_name(err));
+    ESP_ERROR_CHECK(nvs_flash_erase_partition(storage->label));
+    err = nvs_flash_init_partition(storage->label);
   }
   ESP_ERROR_CHECK(err);
 
