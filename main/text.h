@@ -108,6 +108,15 @@ inline std::string json_string(const std::string &in) {
   }
   return out + "\"";
 }
+// "esp32c5" -> "ESP32-C5", the model shown to hubs.
+inline std::string chip_name(const std::string &target) {
+  std::string out;
+  for (char c : target)
+    out += c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+  if (out.size() > 5)
+    out.insert(5, "-");
+  return out;
+}
 // Rejects form posts made by other websites. Browsers send Origin with a post; it must be this page. The Host must
 // be an IPv4 address or the device's own name, so a foreign domain pointed at this address (DNS rebinding) fails too.
 inline bool same_site(const std::string &host, const std::string &origin) {

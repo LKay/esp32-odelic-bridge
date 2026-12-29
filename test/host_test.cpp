@@ -188,7 +188,7 @@ int main() {
          light.find("\"identifiers\":[\"odelic_bridge_odelic-6446\"]") != std::string::npos &&
          light.find("via_device") == std::string::npos);
   const std::string bridge = mqtt_payload::bridge_config(topics, "odelic-6446");
-  assert(bridge.find("Odelic MQTT Bridge") != std::string::npos &&
+  assert(bridge.find("\"name\":\"ODELIC MQTT Bridge\",\"manufacturer\":\"ESP32\",\"model\":\"ESP32-C5\"") != std::string::npos &&
          bridge.find("\"identifiers\":[\"odelic_bridge_odelic-6446\"]") != std::string::npos);
   // the group state: on if any reachable fixture is on; levels from the first fixture that is on
   odelic::protocol::Status fixtures[3] = {};
@@ -283,5 +283,6 @@ int main() {
     assert(!share::may_release(10000, 10000, true, false));  // something is pending
     assert(share::may_release(10000, 10000, true, true));
   }
+  assert(text::chip_name("esp32c6") == "ESP32-C6" && text::chip_name("esp32") == "ESP32");
   puts("all host tests passed");
 }

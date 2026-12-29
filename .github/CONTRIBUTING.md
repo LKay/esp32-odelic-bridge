@@ -71,7 +71,7 @@ Rules that are easy to break:
   connection per fixture.
 - **No credentials** in code, docs, tests or commits: Wi-Fi passwords, MQTT logins, lighting IDs, flash backups,
   captures. They are all in a flash backup.
-- **Names.** The manufacturer is `ODELIC` in every firmware.
+- **Names.** The manufacturer is `ESP32` in every firmware.
 - Comments explain intent and constraints, not the code. Name constants with their unit (`_MS`, `_S`, `_BYTES`) and
   say whether a value comes from protocol evidence, a hardware limit or a chosen policy. Say what is not established.
 

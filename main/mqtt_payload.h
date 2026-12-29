@@ -6,6 +6,7 @@
 #include <string>
 #include "group.h"
 #include "protocol.h"
+#include "settings.h"
 #include "text.h"
 
 namespace mqtt_payload {
@@ -106,7 +107,8 @@ inline std::string bridge_identifier(const std::string &id) { return "odelic_bri
 // The device every entity belongs to: one device, no per-fixture devices.
 inline std::string device_json(const std::string &id) {
   return "{\"identifiers\":[" + text::json_string(bridge_identifier(id)) +
-         "],\"name\":\"Odelic MQTT Bridge\",\"manufacturer\":\"ODELIC\",\"model\":\"MQTT bridge\"}";
+         "],\"name\":\"ODELIC MQTT Bridge\",\"manufacturer\":" + text::json_string(MANUFACTURER) +
+         ",\"model\":" + text::json_string(text::chip_name(CONFIG_IDF_TARGET)) + "}";
 }
 
 inline std::string light_config(const Topics &t, const std::string &id) {

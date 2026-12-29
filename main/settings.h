@@ -3,6 +3,15 @@
 #include <cstddef>
 #include <cstdint>
 
+#if __has_include(<sdkconfig.h>)
+#include <sdkconfig.h>
+#endif
+#ifndef CONFIG_IDF_TARGET
+#define CONFIG_IDF_TARGET "esp32c5"  // host tests and preview have no sdkconfig
+#endif
+
+constexpr char MANUFACTURER[] = "ESP32";  // what hubs show the device as made by
+
 constexpr size_t MAX_FIXTURES = 10;
 constexpr size_t MAX_CA_CERT = 3500;    // PEM bytes, stored separately from AppConfig
 constexpr uint8_t FIXTURE_UNIT = 0;     // Odelic unit number addressed in setting commands

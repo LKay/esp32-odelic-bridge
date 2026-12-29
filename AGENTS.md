@@ -35,7 +35,8 @@
 - Name constants and put the unit in the name (`_MS`, `_S`, `_BYTES`). Say in a comment whether a value comes from
   protocol evidence, a hardware limit or a chosen policy, and mark what is not established as such. Comments explain
   intent, constraints and trade-offs, not the code; keep them current when behaviour changes.
-- The manufacturer name is `ODELIC` in every firmware.
+- The manufacturer name is `ESP32` in every firmware (`MANUFACTURER` in `main/settings.h`); ODELIC is part of the
+  device name.
 - Do not put credentials or personal paths in code, comments or docs. Keep machine-specific notes (serial ports,
   checkout paths) in the ignored `local/workspace.md` and verify them before use.
 

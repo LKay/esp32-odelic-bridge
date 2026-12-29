@@ -52,8 +52,8 @@ static constexpr const char *STORAGE_PARTITION = "zb_storage";
 static constexpr uint16_t COORDINATOR_SHORT_ADDRESS = 0x0000;
 static constexpr uint8_t COORDINATOR_ENDPOINT = 1;
 
-static constexpr char DEVICE_NAME[] = "Zigbee Bridge";
-static constexpr char VENDOR_NAME[] = "ODELIC";
+// Coordinators name the device "<manufacturer> <model>"; Zigbee has no field for the chip.
+static constexpr char DEVICE_NAME[] = "ODELIC Zigbee Bridge";
 
 static std::atomic<bool> s_running{false};      // the Zigbee task was started
 static std::atomic<bool> s_stack_ready{false};  // the stack finished its start-up: Zigbee calls are allowed
@@ -220,7 +220,7 @@ static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status
 // ---- The light ----
 
 static void register_light() {
-  const bool strings_fit = zigbee_payload::zcl_string(VENDOR_NAME, s_manufacturer, sizeof(s_manufacturer)) &&
+  const bool strings_fit = zigbee_payload::zcl_string(MANUFACTURER, s_manufacturer, sizeof(s_manufacturer)) &&
                            zigbee_payload::zcl_string(DEVICE_NAME, s_model, sizeof(s_model));
   ESP_ERROR_CHECK(strings_fit ? ESP_OK : ESP_FAIL);
 

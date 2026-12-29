@@ -270,8 +270,8 @@ returns to normal mode after 10 minutes.
 4. The light appears in the hub. The fixtures connect over Bluetooth only after pairing has finished, and the light
    shows as unavailable until their state has been read.
 
-- **What the hub sees:** one Matter colour temperature light (vendor name `ODELIC`, product name `Matter Bridge`). The
-  fixtures are not exposed one by one.
+- **What the hub sees:** one Matter colour temperature light named `ODELIC Matter Bridge` (vendor name `ESP32`,
+  product name the chip, for example `ESP32-C5`). The fixtures are not exposed one by one.
 - **The pairing window** is always open: the device opens it again whenever it closes, and the web page always shows
   the QR code and the code. The LED blinks slowly until the first hub is paired and stays off after that. Before a hub
   is paired the device advertises over Bluetooth; once it has one, the window is on the network only and Bluetooth
@@ -285,8 +285,8 @@ returns to normal mode after 10 minutes.
   pairing. The log prints the free heap regularly.
 
 ### Not certified
-The device certificates and the vendor and product ID (`0xFFF1`/`0x8000`) are Matter test values. The name reported to
-hubs is `ODELIC`, but the IDs cannot be Odelic's: a certified product needs certificates from a registered vendor.
+The device certificates and the vendor and product ID (`0xFFF1`/`0x8000`) are Matter test values. The vendor name reported
+to hubs is `ESP32`, and the IDs cannot be Odelic's: a certified product needs certificates from a registered vendor.
 Consequences:
 - **Home Assistant** rejects the device with "This device uses a test/development certificate". Turn on the **test-net
   DCL** option of the Matter Server app and restart it; pairing then completes.
@@ -306,7 +306,7 @@ Two things made pairing fail on a network with a separate Thread Border Router; 
 ## Zigbee
 A firmware variant that exposes the fixtures to a Zigbee coordinator. Built for ESP32-C5 and ESP32-C6 boards.
 
-- **What the coordinator sees:** one Zigbee router, manufacturer `ODELIC`, model `Zigbee Bridge`, with a Home
+- **What the coordinator sees:** one Zigbee router, manufacturer `ESP32`, model `ODELIC Zigbee Bridge`, with a Home
   Automation light (on/off, level, colour temperature in mireds, 154-370 mireds = 6500-2700 K). It is the SDK's "color
   dimmable light" (device ID 0x0102) restricted to colour temperature: no hue, saturation or XY. All fixtures are
   controlled together.
@@ -326,8 +326,8 @@ A firmware variant that exposes the fixtures to a Zigbee coordinator. Built for 
   radio shared by Zigbee, Bluetooth and Wi-Fi under load.
 
 ## MQTT
-A firmware variant for Home Assistant through an MQTT broker. It uses MQTT discovery: one device, **Odelic MQTT
-Bridge**, with a light (on/off, brightness, colour temperature) and a connectivity sensor. The MQTT section of the web
+A firmware variant for Home Assistant through an MQTT broker. It uses MQTT discovery: one device, **ODELIC MQTT
+Bridge** (manufacturer `ESP32`, model the chip name), with a light (on/off, brightness, colour temperature) and a connectivity sensor. The MQTT section of the web
 page takes the broker host, port, user and password, and the security mode: none, TLS verifying the broker (a pasted
 CA certificate, or the built-in public CAs when blank), or TLS with a client certificate. **Test connection** tries the
 typed values before saving.
@@ -496,5 +496,5 @@ None of these is an official Odelic product, and neither is this one.
 MIT, see [LICENSE](LICENSE). The copyright notice there is kept from the code this project adapts.
 
 ## Manufacturer name
-Every firmware reports the manufacturer as `ODELIC` (upper case): Matter vendor name, the MQTT discovery device, and
-the Zigbee Basic cluster (ManufacturerName). Keep it identical when adding a variant.
+Every firmware reports the manufacturer as `ESP32`: Matter vendor name, the MQTT discovery device, and the Zigbee
+Basic cluster (ManufacturerName). Keep it identical when adding a variant. `ODELIC` is part of each device's name.
