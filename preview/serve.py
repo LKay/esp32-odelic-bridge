@@ -31,8 +31,14 @@ def render(binary, mode, body=b"", message="", flavor="matter"):
 
 
 def handler(binary, start_mode, flavor):
-    state = {"mode": start_mode, "saved": b"", "on": False}
-    light = lambda: json.dumps({"known": state["mode"] == "normal", "on": state["on"], "busy": False}).encode()
+    state = {"mode": start_mode, "saved": b"", "on": False, "brightness": 80, "kelvin": 4030}
+
+    def light():
+        known = state["mode"] == "normal"
+        reply = {"known": known, "on": known and state["on"], "busy": False}
+        if known and state["on"]:
+            reply.update(brightness=state["brightness"], kelvin=state["kelvin"])
+        return json.dumps(reply).encode()
     show = lambda mode, body, message="": render(binary, mode, body, message, flavor)
 
     class Handler(BaseHTTPRequestHandler):
@@ -53,7 +59,11 @@ def handler(binary, start_mode, flavor):
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             if self.path == "/light":
-                state["on"] = body == b"action=on"
+                key, _, value = body.decode().partition("=")
+                if key == "action":
+                    state["on"] = value == "on"
+                elif key in ("brightness", "kelvin"):
+                    state[key] = int(value)
                 return self.reply(light(), "application/json")
             if self.path == "/scan":
                 return self.reply(json.dumps({"scanning": False, "devices": DEVICES}).encode(), "application/json")

@@ -22,6 +22,7 @@
 #include "config.h"
 #include "form.h"
 #include "light.h"
+#include "protocol.h"
 #if !defined(ODELIC_MQTT) && !defined(ODELIC_ZIGBEE)
 #include "matter_bridge.h"
 #include "pairing.h"
@@ -367,9 +368,7 @@ static esp_err_t mqtt_test_handler(httpd_req_t *req) {
 #endif
 
 static esp_err_t send_light(httpd_req_t *req) {
-  const LightStatus l = light_status();
-  const auto flag = [](bool v) { return std::string(v ? "true" : "false"); };
-  const std::string json = "{\"known\":" + flag(l.known) + ",\"on\":" + flag(l.on) + ",\"busy\":" + flag(l.busy) + "}";
+  const std::string json = light_json();
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   httpd_resp_set_hdr(req, "Connection", "close");
@@ -383,11 +382,23 @@ static esp_err_t light_post_handler(httpd_req_t *req) {
   form::Fields fields;
   if (!read_form(req, fields))
     return ESP_OK;
+  // One of: action=on|off, brightness=5..100 (%), kelvin=2700..6500.
   const std::string action = fields["action"];
-  if (action != "on" && action != "off")
-    return send_text(req, "400 Bad Request", "action must be on or off");
-  if (bridge_running())
-    light_set(action == "on");
+  long percent = 0, kelvin = 0;
+  const bool power = action == "on" || action == "off";
+  const bool dim = text::parse_number(fields["brightness"], 5, 100, percent);
+  const bool colour =
+      text::parse_number(fields["kelvin"], odelic::protocol::KELVIN_WARM, odelic::protocol::KELVIN_COOL, kelvin);
+  if (!power && !dim && !colour)
+    return send_text(req, "400 Bad Request", "Nothing valid to set");
+  if (bridge_running()) {
+    if (power)
+      light_set(action == "on");
+    if (dim)
+      light_set_brightness(odelic::protocol::quantize(percent / 100.0f));
+    if (colour)
+      light_set_color(odelic::protocol::kelvin_to_step(kelvin));
+  }
   return send_light(req);
 }
 
@@ -431,7 +442,7 @@ void web_ui_start() {
   // keep RAM for Matter; raise it if the log ever reports a stack overflow in the httpd task.
   http.stack_size = 6144;
   http.max_uri_handlers = 10;  // the Matter firmware registers 9; the default of 8 would abort at start-up
-  http.max_open_sockets = 2;  // one browser page at a time; a third socket mostly held RAM
+  http.max_open_sockets = 2;   // one browser page at a time; a third socket mostly held RAM
   http.lru_purge_enable = true;
   // The default 5 s is too short: Wi-Fi shares the radio with Bluetooth and Thread, so TCP retransmits can stall a
   // browser's transfer for longer, which cut the page off mid-send (send error 11, EAGAIN).

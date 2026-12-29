@@ -22,10 +22,15 @@ odelic::Group light_update(size_t slot, bool reachable, const odelic::protocol::
 
 odelic::Group light_group() { return s_group.current(fixture_configured); }
 
-LightStatus light_status() {
+std::string light_json() {
   const odelic::Group group = light_group();
-  const bool known = group.reachable && group.status.known;
-  return {known, known && group.status.on, busy(group)};
+  return odelic::light_json(group, busy(group));
+}
+
+static void command_all(odelic::Field field, uint8_t value) {
+  for (size_t slot = 0; slot < MAX_FIXTURES; slot++)
+    if (g_config.fixtures[slot].used)
+      odelic::ble_command(slot, field, value);
 }
 
 void light_set(bool on) {
@@ -33,7 +38,8 @@ void light_set(bool on) {
     std::lock_guard<std::mutex> lock(s_mutex);
     s_toggle = {true, on, now_ms()};
   }
-  for (size_t slot = 0; slot < MAX_FIXTURES; slot++)
-    if (g_config.fixtures[slot].used)
-      odelic::ble_command(slot, odelic::Field::ON, on ? 1 : 0);
+  command_all(odelic::Field::ON, on ? 1 : 0);
 }
+
+void light_set_brightness(uint8_t level) { command_all(odelic::Field::LEVEL, level); }
+void light_set_color(uint8_t step) { command_all(odelic::Field::COLOR, step); }

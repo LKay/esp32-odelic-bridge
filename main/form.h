@@ -234,7 +234,8 @@ inline std::string option(int value, int selected, const char *label) {
 static const char *const STYLE =
     "body{font:16px system-ui;max-width:32rem;margin:auto;padding:1rem}label{display:block;margin:.5rem 0}"
     "input,select,textarea,button{display:block;width:100%;box-sizing:border-box;font:inherit;padding:.5rem}"
-    "input[type=checkbox]{display:inline;width:auto}fieldset{margin:1rem 0;min-width:0}button{margin:.5rem 0}"
+    "input[type=checkbox]{display:inline;width:auto}input[type=range]{padding:0}fieldset{margin:1rem "
+    "0;min-width:0}button{margin:.5rem 0}"
     "svg{display:block;width:100%;max-width:16rem;margin:1rem auto}[hidden]{display:none}"
     "legend{font-size:1.25rem;font-weight:bold}svg#bulb{width:8rem;fill:#888}svg#bulb.on{fill:#f5a000}"
     "svg#bulb.off{fill:#455a64}"
@@ -340,6 +341,17 @@ const UNLIT = 'M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14
   '.55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7zm2.85 11.1-.85.6V16h-4v-2.3l-.85-.6' +
   'C7.8 12.16 7 10.63 7 9c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.63-.8 3.16-2.15 4.1z';
 let lit = false;
+// A slider sends on release. While it is being moved, and until the fixtures have had time to report the new value,
+// the poll leaves it alone.
+const sliders = [['brightness', ' %'], ['kelvin', ' K']].map(([id, unit]) =>
+  ({input: $('#' + id), output: $('#' + id + 'out'), unit, held: 0}));
+for (const s of sliders) {
+  s.input.oninput = () => { s.held = Date.now() + 4000; s.output.textContent = s.input.value + s.unit; };
+  s.input.onchange = () => {
+    s.held = Date.now() + 4000;
+    lightFetch({method: 'POST', body: new URLSearchParams({[s.input.id]: s.input.value})});
+  };
+}
 function showLight(l) {
   lit = l.on;
   bulb.setAttribute('class', !l.known ? '' : l.on ? 'on' : 'off');
@@ -348,6 +360,12 @@ function showLight(l) {
   // While busy, l.on is still the state being left.
   lightButton.textContent = l.busy ? (l.on ? 'Turning off...' : 'Turning on...') : l.on ? 'Turn off' : 'Turn on';
   lightButton.disabled = !l.known || l.busy;
+  for (const s of sliders) {
+    const value = l[s.input.id];
+    s.input.disabled = value === undefined;
+    if (value !== undefined && Date.now() > s.held) s.input.value = value;
+    s.output.textContent = value === undefined ? '' : s.input.value + s.unit;
+  }
 }
 async function lightFetch(options) {
   try {
@@ -525,7 +543,10 @@ template<typename Emit> void page_to(const AppConfig &c, const PageState &state,
 
   p += "<fieldset><legend>Lights</legend><svg id=\"bulb\" viewBox=\"0 0 24 24\" role=\"img\" "
        "aria-label=\"State unknown\"><path/></svg><button type=\"button\" id=\"lightbtn\" disabled>Turn on</button>"
-       "</fieldset><fieldset><legend>Setup</legend>";
+       "<label>Brightness <output id=\"brightnessout\"></output><input type=\"range\" id=\"brightness\" min=\"5\" "
+       "max=\"100\" step=\"5\" disabled></label><label>Colour temperature <output id=\"kelvinout\"></output>"
+       "<input type=\"range\" id=\"kelvin\" min=\"2700\" max=\"6500\" step=\"190\" "
+       "disabled></label></fieldset><fieldset><legend>Setup</legend>";
 
   if (!state.mqtt) {
     p += state.zigbee ? "<h2>Zigbee network</h2>" : "<h2>Matter pairing</h2>";

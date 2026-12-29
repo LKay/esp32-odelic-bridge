@@ -263,6 +263,18 @@ int main() {
     assert(page.find("name=\"remove_pass\"") != std::string::npos &&
            page.find("name=\"web_pass\" value=\"\"") != std::string::npos);
   }
+  {  // what the web page reads: brightness and colour only while on and read back
+    odelic::Group g;
+    assert(odelic::light_json(g, false) == "{\"known\":false,\"on\":false,\"busy\":false}");
+    g = {true, {true, true, true, 10, 4}};
+    assert(odelic::light_json(g, false) ==
+           "{\"known\":true,\"on\":true,\"busy\":false,\"brightness\":80,\"kelvin\":4600}");
+    g.status.on = false;
+    assert(odelic::light_json(g, true) == "{\"known\":true,\"on\":false,\"busy\":true}");
+    // the slider's 190 K steps are exactly the fixtures' colour steps
+    for (int s = 0; s <= COLOR_STEP_MAX; s++)
+      assert(step_to_kelvin(s) == KELVIN_WARM + 190 * s);
+  }
   // seven quick clicks start over; holds, slow clicks and fewer clicks do not
   button::Clicks clicks;
   uint32_t at = 10000;
@@ -297,6 +309,8 @@ int main() {
   assert(!zigbee_payload::zcl_string("0123456789012345678901234567890123", zcl, sizeof(zcl)));  // over 32 characters
   assert(matter_page.find("<legend>Lights</legend>") < matter_page.find("<legend>Setup</legend>"));
   assert(matter_page.find("id=\"lightbtn\"") != std::string::npos);
+  assert(matter_page.find("type=\"range\" id=\"brightness\"") != std::string::npos &&
+         matter_page.find("type=\"range\" id=\"kelvin\"") != std::string::npos);
   assert(matter_page.find("id=\"savemsg\"") != std::string::npos);
   // the Zigbee page: joining a network, no code or QR, MQTT section absent
   form::PageState zigbee_state{true, "", "", "NETWORK"};

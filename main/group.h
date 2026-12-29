@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include "protocol.h"
 
 namespace odelic {
@@ -37,6 +38,19 @@ inline Group aggregate(const protocol::Status *actual, const bool *reachable, co
     g.status.dimming = source->dimming;
   }
   return g;
+}
+
+// What the web page reads. levels: brightness and colour are known (not while off); the page's sliders need them.
+inline std::string light_json(const Group &group, bool busy) {
+  const bool known = group.reachable && group.status.known, levels = known && group.status.on && group.status.levels;
+  const auto flag = [](bool v) { return std::string(v ? "true" : "false"); };
+  std::string out =
+      "{\"known\":" + flag(known) + ",\"on\":" + flag(known && group.status.on) + ",\"busy\":" + flag(busy);
+  if (levels)
+    out += ",\"brightness\":" +
+           std::to_string((protocol::BRIGHTNESS_STEPS - group.status.dimming) * 100 / protocol::BRIGHTNESS_STEPS) +
+           ",\"kelvin\":" + std::to_string(protocol::step_to_kelvin(group.status.color));
+  return out + "}";
 }
 
 // An on/off command from the web page that the fixtures have not confirmed yet. It ends when the group reads as asked,
