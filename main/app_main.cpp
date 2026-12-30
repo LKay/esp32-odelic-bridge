@@ -98,6 +98,10 @@ static void button_task(void *) {
         wait_for_release(pin);  // a press still held after the restart would count as a new one
 #ifdef ODELIC_ZIGBEE
         zigbee_bridge_erase_network();  // last, so the running stack cannot write the network back before the restart
+#else
+        // A network joined while this board ran the Zigbee firmware.
+        if (const esp_partition_t *zigbee = board_zigbee_partition())
+          ESP_ERROR_CHECK(esp_partition_erase_range(zigbee, 0, zigbee->size));
 #endif
         esp_restart();
       }

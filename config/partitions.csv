@@ -1,5 +1,8 @@
-# Name,   Type, SubType, Offset,   Size
+# One table for all three firmwares, so that switching between them needs only the -update.bin file.
+# Name,     Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x10000,  0xC000
 phy_init, data, phy,     0x1C000,  0x1000
 factory,  app,  factory, 0x20000,  0x3C0000
-fctry,    data, nvs,     0x3E0000, 0x6000
+# The network a Zigbee bridge joined, apart from the settings so that erasing it makes the device factory new. The other
+# firmwares leave it alone. Boards first installed with an older Matter or MQTT build call this area "fctry".
+zb_storage, data, nvs,     0x3E0000, 0x6000

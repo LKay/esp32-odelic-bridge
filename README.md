@@ -220,11 +220,9 @@ Artifacts of a public repository can be downloaded by others, so never add real 
 With the board connected over USB: `make flash BOARD=xiao_esp32c5` (add `FLAVOR=...`), then
 `make monitor PORT=<port>`. If it does not connect, hold **BOOT** while plugging the board in.
 
-**Switching between Zigbee and another firmware.** The Zigbee firmware has a different partition table (`zb_storage`
-instead of Matter's `fctry`), so `-update.bin` alone is not enough. To keep the saved Wi-Fi, lighting ID and fixtures,
-flash the three parts `-bootloader.bin`, `-partition-table.bin` and `-update.bin` at their offsets (see
-`-flasher-args.json`); they leave the settings at `0x10000` alone. The merged `.bin` at `0x0` erases them. Matter and MQTT
-share a partition table, so an update file is enough between those two.
+**Switching between firmwares.** All three use one partition table, so write the other firmware's `-update.bin` at
+`0x20000` (`make flash BOARD=... FLAVOR=...`). Wi-Fi, lighting ID, fixtures, the web password, MQTT settings, Matter
+pairings and the Zigbee network are all kept for when you switch back; remove the device from a hub you no longer use.
 
 ### Browser flashing
 No tools to install: open Espressif's web flasher, **<https://espressif.github.io/esptool-js/>**, in desktop Chrome or
@@ -270,8 +268,8 @@ returns to normal mode after 10 minutes.
 4. The light appears in the hub. The fixtures connect over Bluetooth only after pairing has finished, and the light
    shows as unavailable until their state has been read.
 
-- **What the hub sees:** one Matter colour temperature light (vendor name `ODELIC`, product name `Matter Bridge`). The
-  fixtures are not exposed one by one.
+- **What the hub sees:** one Matter colour temperature light named `ODELIC Matter Bridge` (vendor name `ESP32`,
+  product name the chip, for example `ESP32-C5`). The fixtures are not exposed one by one.
 - **The pairing window** is always open: the device opens it again whenever it closes, and the web page always shows
   the QR code and the code. The LED blinks slowly until the first hub is paired and stays off after that. Before a hub
   is paired the device advertises over Bluetooth; once it has one, the window is on the network only and Bluetooth
@@ -285,8 +283,8 @@ returns to normal mode after 10 minutes.
   pairing. The log prints the free heap regularly.
 
 ### Not certified
-The device certificates and the vendor and product ID (`0xFFF1`/`0x8000`) are Matter test values. The name reported to
-hubs is `ODELIC`, but the IDs cannot be Odelic's: a certified product needs certificates from a registered vendor.
+The device certificates and the vendor and product ID (`0xFFF1`/`0x8000`) are Matter test values. The vendor name reported
+to hubs is `ESP32`, and the IDs cannot be Odelic's: a certified product needs certificates from a registered vendor.
 Consequences:
 - **Home Assistant** rejects the device with "This device uses a test/development certificate". Turn on the **test-net
   DCL** option of the Matter Server app and restart it; pairing then completes.
@@ -306,7 +304,7 @@ Two things made pairing fail on a network with a separate Thread Border Router; 
 ## Zigbee
 A firmware variant that exposes the fixtures to a Zigbee coordinator. Built for ESP32-C5 and ESP32-C6 boards.
 
-- **What the coordinator sees:** one Zigbee router, manufacturer `ODELIC`, model `Zigbee Bridge`, with a Home
+- **What the coordinator sees:** one Zigbee router, manufacturer `ESP32`, model `ODELIC Zigbee Bridge`, with a Home
   Automation light (on/off, level, colour temperature in mireds, 154-370 mireds = 6500-2700 K). It is the SDK's "color
   dimmable light" (device ID 0x0102) restricted to colour temperature: no hue, saturation or XY. All fixtures are
   controlled together.
@@ -320,20 +318,41 @@ A firmware variant that exposes the fixtures to a Zigbee coordinator. Built for 
   endpoint 1, because the coordinator does not poll.
 - **Build:** the Zigbee SDK is `espressif/esp-zigbee-lib` 2.1.1 (the "ezb_" API), the line that supports the ESP32-C5
   as well as the C6. Espressif recommends ESP-IDF 5.5; the builder image uses 6.0, which works but is not what the SDK
-  documents. The partition table is `config/partitions.zigbee.csv`.
-- **Not checked:** whether Zigbee2MQTT needs a converter for this model; how a coordinator's colour temperature
+  documents. It stores its network in the `zb_storage` partition.
+- **Diagnostics:** the Basic cluster carries the chip (`ProductCode`) and the web page's address (`ProductURL`).
+- **Not checked:** how a coordinator's colour temperature
   transitions reach the fixtures (each intermediate value becomes a Bluetooth command); behaviour of the single
   radio shared by Zigbee, Bluetooth and Wi-Fi under load.
 
+### Zigbee2MQTT
+
+Zigbee2MQTT's automatic definition adds effect and power-on settings that the bridge does not have, and no
+diagnostics. Install the external converter so that the device has a light, a "Light state" binary sensor and the
+diagnostics "Board" and "Web UI":
+
+1. In Zigbee2MQTT open **Settings > Dev console > External converters**.
+2. Add a converter named `odelic-bridge.mjs`, paste the content of
+   [zigbee2mqtt/odelic-bridge.mjs](zigbee2mqtt/odelic-bridge.mjs) and save. (Copying the file to
+   `external_converters/` in the Zigbee2MQTT data folder does the same.)
+3. Restart Zigbee2MQTT.
+4. Open the device and press **Reconfigure**.
+5. If old entities (effect, power-on behaviour, ...) are still in Home Assistant, delete them there.
+
+Repeat steps 2 and 3 when the converter file in this repository changes. Zigbee2MQTT also adds its own link quality
+sensor, which Home Assistant leaves disabled.
+
 ## MQTT
-A firmware variant for Home Assistant through an MQTT broker. It uses MQTT discovery: one device, **Odelic MQTT
-Bridge**, with a light (on/off, brightness, colour temperature) and a connectivity sensor. The MQTT section of the web
+A firmware variant for Home Assistant through an MQTT broker. It uses MQTT discovery: one device, **ODELIC MQTT
+Bridge** (manufacturer `ESP32`, model the chip name), with these entities: **Light** (on/off, brightness, colour temperature), **Light state** (a binary sensor, On/Off),
+and the diagnostics **Connection**, **Board** (the chip) and **Web UI** (the page's address, which is also the device's **Visit** link).
+Matter exposes the light only, as does Zigbee without the converter above. The MQTT section of the web
 page takes the broker host, port, user and password, and the security mode: none, TLS verifying the broker (a pasted
 CA certificate, or the built-in public CAs when blank), or TLS with a client certificate. **Test connection** tries the
 typed values before saving.
 
 - **Topics** (`odelic-XXXX` is the device name): `odelic/odelic-XXXX/light/set` (commands, JSON), `.../light/state`
-  (retained state), `.../light/available` (at least one fixture reachable) and `odelic/odelic-XXXX/status` (the
+  (retained state), `odelic/odelic-XXXX/url` (the web page),
+  `odelic/odelic-XXXX/board` (the chip, e.g. `ESP32-C5`), `.../light/available` (at least one fixture reachable) and `odelic/odelic-XXXX/status` (the
   bridge, with a last will).
 - Only confirmed readings are published, and only changes.
 - Seven quick BOOT clicks clear the broker settings; Wi-Fi, lighting ID and fixtures are kept.
@@ -369,12 +388,14 @@ connections was not established: in one test a fixture accepted the board while 
 | Section | What it does |
 |---|---|
 | Title | the firmware version (from [version.txt](version.txt)) |
+| Lights | a bulb icon showing on or off, a button that toggles all fixtures, and sliders for brightness (5-100 %) and colour temperature (2700-6500 K). Disabled until their state has been read (always in setup mode); the sliders also while the lights are off |
 | Pairing | Matter: QR code, pairing code, number of paired hubs and the pairing window button. Zigbee: the network, and the button that looks for one. Not shown for MQTT |
 | MQTT | MQTT firmware: the broker and its security |
 | Wi-Fi | network name, security type, password, and for enterprise networks username, optional anonymous identity and CA certificate |
 | Odelic lights | lighting ID and the fixture list (one MAC address per line) |
+| Web page login | the optional password: blank keeps the saved one, a checkbox removes it |
 
-- **Saving always restarts** the device.
+- **Saving always restarts** the device. The page waits for it and reloads; a rejected value is named under the button.
 - The saved password and lighting ID are filled in but masked; tap the **eye** to show them.
 - The saved **CA certificate** is shown for PEAP and TTLS. Paste a new one over it, or empty the box to remove it.
 - Leaving the network name empty turns Wi-Fi off, and with it the web page in normal mode.
@@ -393,7 +414,7 @@ Press **after** the device has started (holding it during reset enters the ROM d
 |---|---|
 | 7 quick clicks, LED flashes 7 times | Matter: new pairing code and QR code, every hub forgotten, restart. Zigbee: the Zigbee network forgotten, restart. MQTT: broker address, credentials and certificates cleared, restart. Wi-Fi, lighting ID and fixtures are kept |
 | Hold 3-8 s, release | Zigbee: search for a network to join (10 minutes, the LED blinks slowly). Matter, setup mode and MQTT: open the setup hotspot, keeping all settings (Matter pairing needs no button: it is always on) |
-| Hold 10 s, LED blinks slowly 3 times | factory reset of every firmware: everything erased (Wi-Fi, fixtures, MQTT, Matter, Zigbee network), restart into setup mode |
+| Hold 10 s, LED blinks slowly 3 times | factory reset of every firmware: everything erased (Wi-Fi, fixtures, web password, MQTT, Matter, Zigbee network), restart into setup mode |
 
 Other durations do nothing. After a reset, remove the old device from your hub. After a factory reset, let go of the
 button once the slow blinking ends; the restart waits for that.
@@ -404,8 +425,12 @@ means normal mode.
 ## Security
 The setup is deliberately simple. Know what that means:
 
-- **The web page has no login.** Anyone on your network or setup hotspot who can reach it can change settings, read
-  the saved Wi-Fi password, CA certificate, lighting ID and pairing code, allow pairing, and so add their own hub.
+- **The web page has no login unless you set one.** Without a password, anyone on your network or setup hotspot who
+  can reach it can control the lights, change settings, read the saved Wi-Fi password, CA certificate, lighting ID and
+  pairing code, allow pairing, and so add their own hub.
+- **The optional password** (user `admin`, 8-64 characters, set under **Web page login**) protects the whole page. It
+  travels over plain HTTP, so someone who can read the network's traffic can read it. It is stored unencrypted. If you
+  forget it, only a [factory reset](#boot-button) removes it.
 - **Masking is only on screen.** The values are part of the page, sent over plain HTTP.
 - **The default hotspot password is public.** Set your own with the `ODELIC_HOTSPOT_PASSWORD` build option.
 - Form posts coming from other websites are rejected; open the page by IP address or `odelic-XXXX`.
@@ -454,6 +479,7 @@ sanitizers. They need no ESP-IDF. Format C++ with `clang-format -style=file -i` 
 | Path (in `main/`) | Contents |
 |---|---|
 | `app_main.cpp`, `button.h` | start-up, mode selection, button gestures |
+| `light.*` | the group as one light: state and on/off commands, shared by the firmwares and the web page |
 | `led.*`, `board.*` | status LED patterns, antenna switch setup |
 | `settings.h`, `config.*` | stored configuration (NVS); keep the layout, changing it discards saved settings |
 | `wifi_net.*` | hotspot and network connection |
@@ -470,6 +496,7 @@ Repository layout:
 | Path | Contents |
 |---|---|
 | `main/` | the firmware (table above) |
+| `zigbee2mqtt/` | Zigbee2MQTT external converter |
 | `components/zigbee_sdk/` | brings the Zigbee SDK into the Zigbee build only |
 | `config/` | `sdkconfig.<flavor>.defaults` (one per firmware), the partition tables, and `boards/` (one preset per board) |
 | `docker/` | `Dockerfile` (builds the firmware) and `Dockerfile.builder` (ESP-IDF and esp-matter image) |
@@ -496,5 +523,5 @@ None of these is an official Odelic product, and neither is this one.
 MIT, see [LICENSE](LICENSE). The copyright notice there is kept from the code this project adapts.
 
 ## Manufacturer name
-Every firmware reports the manufacturer as `ODELIC` (upper case): Matter vendor name, the MQTT discovery device, and
-the Zigbee Basic cluster (ManufacturerName). Keep it identical when adding a variant.
+Every firmware reports the manufacturer as `ESP32`: Matter vendor name, the MQTT discovery device, and the Zigbee
+Basic cluster (ManufacturerName). Keep it identical when adding a variant. `ODELIC` is part of each device's name.

@@ -20,10 +20,11 @@
 #include <platform/ConfigurationManager.h>
 #include <platform/DeviceInstanceInfoProvider.h>
 #include "config.h"
-#include "group.h"
+#include "light.h"
 #include "led.h"
 #include "odelic_ble.h"
 #include "pairing.h"
+#include "text.h"
 #include "wifi_net.h"
 
 using namespace esp_matter;
@@ -32,7 +33,6 @@ using namespace chip::app::Clusters;
 static const char *TAG = "bridge";
 // The single proxy light that represents all fixtures. The fixtures are not exposed one by one.
 static uint16_t s_light_endpoint;
-static odelic::GroupTracker<MAX_FIXTURES> s_group;
 static std::atomic<bool> s_accept{false};
 static std::atomic<bool> s_running{false};
 // Pairing is always on: the pairing window is opened again whenever it closes, so a hub can always share the device.
@@ -81,7 +81,7 @@ static void report(uint16_t endpoint, uint32_t cluster, uint32_t attr, esp_matte
 // BLE worker task: mirror the confirmed state of the fixtures, as one group, into the proxy light.
 // report() does not call attribute_cb.
 static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status &actual) {
-  const odelic::Group group = s_group.update(slot, reachable, actual, fixture_configured);
+  const odelic::Group group = light_update(slot, reachable, actual);
   const uint16_t ep = s_light_endpoint;
   if (!ep || !group.reachable || !group.status.known)
     return;
@@ -315,8 +315,7 @@ static endpoint_t *create_proxy_light(node_t *node) {
 
 // What hubs show for this device. The SDK default is "TEST_PRODUCT", for which Apple Home falls back to "Matter
 // Accessory". Hubs may keep a name they stored when the device was paired, so re-add the accessory to see a change.
-static constexpr char DEVICE_NAME[] = "Matter Bridge";
-static constexpr char VENDOR_NAME[] = "ODELIC";
+static constexpr char DEVICE_NAME[] = "ODELIC Matter Bridge";  // the node label: the name hubs give the device
 
 // The device's own identity for hubs. Vendor and product name and ID are the mandatory part; the optional fields
 // (part number, URL, manufacturing date, ...) are left out. The IDs are the ones the pairing code already uses
@@ -324,12 +323,14 @@ static constexpr char VENDOR_NAME[] = "ODELIC";
 #if CONFIG_CUSTOM_DEVICE_INSTANCE_INFO_PROVIDER
 class NamedDeviceInfo : public chip::DeviceLayer::DeviceInstanceInfoProvider {
  public:
-  CHIP_ERROR GetVendorName(char *buf, size_t size) override { return copy(buf, size, VENDOR_NAME); }
+  CHIP_ERROR GetVendorName(char *buf, size_t size) override { return copy(buf, size, MANUFACTURER); }
   CHIP_ERROR GetVendorId(uint16_t &id) override {
     id = CONFIG_DEVICE_VENDOR_ID;
     return CHIP_NO_ERROR;
   }
-  CHIP_ERROR GetProductName(char *buf, size_t size) override { return copy(buf, size, DEVICE_NAME); }
+  CHIP_ERROR GetProductName(char *buf, size_t size) override {  // hubs show it as the model
+    return copy(buf, size, text::chip_name(CONFIG_IDF_TARGET).c_str());
+  }
   CHIP_ERROR GetProductId(uint16_t &id) override {
     id = CONFIG_DEVICE_PRODUCT_ID;
     return CHIP_NO_ERROR;

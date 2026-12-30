@@ -6,8 +6,10 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <esp_coexist.h>
+#include <esp_event.h>
 #include <esp_log.h>
-#include <esp_partition.h>
+#include <esp_netif.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <esp_zigbee.h>
@@ -16,11 +18,14 @@
 #include <freertos/task.h>
 #include <nvs_flash.h>
 #include "ble_scan.h"
+#include "board.h"
 #include "config.h"
-#include "group.h"
 #include "led.h"
+#include "light.h"
 #include "odelic_ble.h"
 #include "protocol.h"
+#include "text.h"
+#include "wifi_net.h"
 #include "zigbee_payload.h"
 
 static const char *TAG = "zigbee";
@@ -44,16 +49,13 @@ static constexpr UBaseType_t ZIGBEE_TASK_PRIORITY = 5;  // the priority of Espre
 // found again at the next read, because only differences are written.
 static constexpr uint32_t LOCK_TIMEOUT_MS = 100;
 static constexpr uint64_t RESET_DELAY_US = 1500000;  // lets the web page receive its reply before the reset
-// The stack keeps the joined network in this NVS partition (see config/partitions.zigbee.csv). Erasing it makes the
-// device factory new.
-static constexpr const char *STORAGE_PARTITION = "zb_storage";
 
 // The coordinator (ZHA, Zigbee2MQTT) is always network address 0x0000 and, in both, serves endpoint 1.
 static constexpr uint16_t COORDINATOR_SHORT_ADDRESS = 0x0000;
 static constexpr uint8_t COORDINATOR_ENDPOINT = 1;
 
-static constexpr char DEVICE_NAME[] = "Zigbee Bridge";
-static constexpr char VENDOR_NAME[] = "ODELIC";
+// Coordinators name the device "<manufacturer> <model>"; Zigbee has no field for the chip.
+static constexpr char DEVICE_NAME[] = "ODELIC Zigbee Bridge";
 
 static std::atomic<bool> s_running{false};      // the Zigbee task was started
 static std::atomic<bool> s_stack_ready{false};  // the stack finished its start-up: Zigbee calls are allowed
@@ -64,11 +66,14 @@ static std::atomic<int64_t> s_window_end_us{0};  // end of the search for a netw
 static std::atomic<bool> s_mirroring{false};
 static std::atomic<const char *> s_message{"Pairing is off."};
 
-static odelic::GroupTracker<MAX_FIXTURES> s_group;
-
 // ZCL character strings for the Basic cluster: a length byte, then the text.
 static char s_manufacturer[1 + zigbee_payload::ZCL_STRING_MAX_CHARS];
 static char s_model[1 + zigbee_payload::ZCL_STRING_MAX_CHARS];
+// Basic cluster ProductCode (the chip) and ProductURL (the web page), read by the converter in zigbee2mqtt/.
+static char s_board[1 + zigbee_payload::ZCL_STRING_MAX_CHARS];
+static char s_url[1 + zigbee_payload::ZCL_STRING_MAX_CHARS];
+// The stack sizes a string attribute when it is added, so the address starts as blanks of the full length.
+static constexpr char NO_URL[] = "                                ";
 
 static esp_timer_handle_t s_retry_timer;  // starts the next commissioning step in the Zigbee stack's lock
 static esp_timer_handle_t s_reset_timer;  // resets the device after the web page has its reply
@@ -162,13 +167,10 @@ template<typename T> static bool read_attribute(uint16_t cluster, uint16_t attri
   return ezb_zcl_attr_desc_get_value(desc, &value) == EZB_ERR_NONE;
 }
 
-// Stores the value and sends it to the coordinator. A change made with the Odelic remote or app must reach the
-// coordinator: it does not poll, and the stack alone reports only attributes the coordinator configured reporting for.
-// (A report to the bound destination, without an address, was rejected; the coordinator's address works.) The caller
-// holds the Zigbee lock.
-template<typename T> static void write_attribute(uint16_t cluster, uint16_t attribute, T value) {
-  ezb_zcl_set_attr_value(LIGHT_ENDPOINT, cluster, EZB_ZCL_CLUSTER_SERVER, attribute, EZB_ZCL_STD_MANUF_CODE, &value,
-                         false);
+// Sends an attribute to the coordinator, which does not poll, and which the stack alone reports only for attributes the
+// coordinator configured reporting for. (A report to the bound destination, without an address, was rejected; the
+// coordinator's address works.) The caller holds the Zigbee lock.
+static void report_attribute(uint16_t cluster, uint16_t attribute) {
   ezb_zcl_report_attr_cmd_t report = {};
   report.cmd_ctrl.dst_addr.addr_mode = EZB_ADDR_MODE_SHORT;
   report.cmd_ctrl.dst_addr.u.short_addr = COORDINATOR_SHORT_ADDRESS;
@@ -185,9 +187,38 @@ template<typename T> static void write_attribute(uint16_t cluster, uint16_t attr
              static_cast<unsigned>(cluster), static_cast<unsigned>(sent));
 }
 
+// Stores the value and reports it: a change made with the Odelic remote or app must reach the coordinator. The caller
+// holds the Zigbee lock.
+template<typename T> static void write_attribute(uint16_t cluster, uint16_t attribute, T value) {
+  ezb_zcl_set_attr_value(LIGHT_ENDPOINT, cluster, EZB_ZCL_CLUSTER_SERVER, attribute, EZB_ZCL_STD_MANUF_CODE, &value,
+                         false);
+  report_attribute(cluster, attribute);
+}
+
+// Publishes the web page's address when it is new. The caller holds the Zigbee lock.
+static void update_url() {
+  const std::string url = wifi_web_url();
+  char next[sizeof(s_url)] = {};
+  if (url.empty() || !zigbee_payload::zcl_string(url.c_str(), next, sizeof(next)) ||
+      !memcmp(next, s_url, sizeof(s_url)))
+    return;
+  memcpy(s_url, next, sizeof(s_url));
+  ezb_zcl_set_attr_value(LIGHT_ENDPOINT, EZB_ZCL_CLUSTER_ID_BASIC, EZB_ZCL_CLUSTER_SERVER,
+                         EZB_ZCL_ATTR_BASIC_PRODUCT_URL_ID, EZB_ZCL_STD_MANUF_CODE, s_url, false);
+  if (s_joined)
+    report_attribute(EZB_ZCL_CLUSTER_ID_BASIC, EZB_ZCL_ATTR_BASIC_PRODUCT_URL_ID);
+}
+
+static void on_got_ip(void *, esp_event_base_t, int32_t, void *) {
+  if (!s_stack_ready || !esp_zigbee_lock_acquire(portMAX_DELAY))
+    return;
+  update_url();
+  esp_zigbee_lock_release();
+}
+
 // BLE worker task. Same aggregation as the Matter and MQTT firmwares: one state for the whole group.
 static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status &actual) {
-  const odelic::Group group = s_group.update(slot, reachable, actual, fixture_configured);
+  const odelic::Group group = light_update(slot, reachable, actual);
   if (!s_stack_ready || !group.reachable || !group.status.known)
     return;
   if (!esp_zigbee_lock_acquire(pdMS_TO_TICKS(LOCK_TIMEOUT_MS)))
@@ -220,8 +251,11 @@ static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status
 // ---- The light ----
 
 static void register_light() {
-  const bool strings_fit = zigbee_payload::zcl_string(VENDOR_NAME, s_manufacturer, sizeof(s_manufacturer)) &&
-                           zigbee_payload::zcl_string(DEVICE_NAME, s_model, sizeof(s_model));
+  const bool strings_fit =
+      zigbee_payload::zcl_string(MANUFACTURER, s_manufacturer, sizeof(s_manufacturer)) &&
+      zigbee_payload::zcl_string(DEVICE_NAME, s_model, sizeof(s_model)) &&
+      zigbee_payload::zcl_string(text::chip_name(CONFIG_IDF_TARGET).c_str(), s_board, sizeof(s_board)) &&
+      zigbee_payload::zcl_string(NO_URL, s_url, sizeof(s_url));
   ESP_ERROR_CHECK(strings_fit ? ESP_OK : ESP_FAIL);
 
   // The SDK's Home Automation "color dimmable light" (device ID 0x0102): on/off, level and colour control, plus the
@@ -239,6 +273,8 @@ static void register_light() {
       ezb_af_endpoint_get_cluster_desc(endpoint, EZB_ZCL_CLUSTER_ID_BASIC, EZB_ZCL_CLUSTER_SERVER);
   ESP_ERROR_CHECK(ezb_zcl_basic_cluster_desc_add_attr(basic, EZB_ZCL_ATTR_BASIC_MANUFACTURER_NAME_ID, s_manufacturer));
   ESP_ERROR_CHECK(ezb_zcl_basic_cluster_desc_add_attr(basic, EZB_ZCL_ATTR_BASIC_MODEL_IDENTIFIER_ID, s_model));
+  ESP_ERROR_CHECK(ezb_zcl_basic_cluster_desc_add_attr(basic, EZB_ZCL_ATTR_BASIC_PRODUCT_CODE_ID, s_board));
+  ESP_ERROR_CHECK(ezb_zcl_basic_cluster_desc_add_attr(basic, EZB_ZCL_ATTR_BASIC_PRODUCT_URL_ID, s_url));
 
   // The colour temperature and its range, which are those of the fixtures.
   const zigbee_payload::MiredRange range = zigbee_payload::mired_range();
@@ -292,10 +328,9 @@ static void retry_cb(void *) {
 }
 
 static void erase_stored_network() {
-  const esp_partition_t *storage =
-      esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS, STORAGE_PARTITION);
+  const esp_partition_t *storage = board_zigbee_partition();
   if (!storage || esp_partition_erase_range(storage, 0, storage->size) != ESP_OK)
-    ESP_LOGW(TAG, "could not erase the %s partition", STORAGE_PARTITION);
+    ESP_LOGW(TAG, "could not erase the stored Zigbee network");
 }
 
 // Leaves the network, forgets it and restarts. Runs from a timer, some time after the request.
@@ -335,12 +370,14 @@ static void on_started(ezb_bdb_comm_status_t status) {
     s_joined = true;
     end_window("On a Zigbee network.");
   }
+  update_url();  // the address may have arrived before the stack was ready
 }
 
 static void on_steering(ezb_bdb_comm_status_t status) {
   if (status == EZB_BDB_STATUS_SUCCESS) {
     s_joined = true;
     end_window("Joined a Zigbee network.");
+    update_url();
     return;
   }
   if (window_open()) {
@@ -391,8 +428,8 @@ static void zigbee_task(void *) {
   config.device_config.device_type = EZB_NWK_DEVICE_TYPE_ROUTER;
   config.device_config.install_code_policy = false;  // a plain network key exchange, as for most lights
   config.device_config.zczr_config.max_children = MAX_CHILDREN;
-  config.platform_config.storage_partition_name = STORAGE_PARTITION;
-  config.platform_config.radio_config.radio_mode = ESP_ZIGBEE_RADIO_MODE_NATIVE;  // the SoC's own 802.15.4 radio
+  config.platform_config.storage_partition_name = board_zigbee_partition()->label;  // checked at start
+  config.platform_config.radio_config.radio_mode = ESP_ZIGBEE_RADIO_MODE_NATIVE;    // the SoC's own 802.15.4 radio
   ESP_ERROR_CHECK(esp_zigbee_init(&config));
   ezb_aps_secur_enable_distributed_security(false);  // join centralized networks, the ones coordinators form
   ESP_ERROR_CHECK(ezb_bdb_set_primary_channel_set(zigbee_payload::CHANNEL_MASK_2G4_ALL));
@@ -409,15 +446,24 @@ static void zigbee_task(void *) {
 // ---- Public interface ----
 
 void zigbee_bridge_run() {
+  // Only with a saved network is there Wi-Fi, and the event loop that it creates.
+  if (g_config.wifi_ssid[0]) {
+    // Without this the 802.15.4 radio keeps the antenna and Wi-Fi finds no network (as in ESP-IDF's Zigbee gateway).
+    ESP_ERROR_CHECK(esp_coex_wifi_i154_enable());
+    // Wi-Fi was started before this, so the address may arrive at any time from now on.
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_got_ip, nullptr));
+  }
   // The stack keeps its network in an NVS partition of its own, which must be initialised before the stack starts.
   // The partition belongs to the Zigbee stack alone, and on a board that ran the Matter firmware it sits where that
   // firmware's fctry partition was, so whatever is there and cannot be used as NVS is erased: the device is then
   // factory new.
-  esp_err_t err = nvs_flash_init_partition(STORAGE_PARTITION);
+  const esp_partition_t *storage = board_zigbee_partition();
+  ESP_ERROR_CHECK(storage ? ESP_OK : ESP_ERR_NOT_FOUND);
+  esp_err_t err = nvs_flash_init_partition(storage->label);
   if (err != ESP_OK) {
-    ESP_LOGW(TAG, "the %s partition is not usable (%s), erasing it", STORAGE_PARTITION, esp_err_to_name(err));
-    ESP_ERROR_CHECK(nvs_flash_erase_partition(STORAGE_PARTITION));
-    err = nvs_flash_init_partition(STORAGE_PARTITION);
+    ESP_LOGW(TAG, "the %s partition is not usable (%s), erasing it", storage->label, esp_err_to_name(err));
+    ESP_ERROR_CHECK(nvs_flash_erase_partition(storage->label));
+    err = nvs_flash_init_partition(storage->label);
   }
   ESP_ERROR_CHECK(err);
 

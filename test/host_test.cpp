@@ -180,16 +180,35 @@ int main() {
   const uint8_t addr[6] = {0xe6, 0x52, 0xb3, 0x7f, 0xc5, 0xec};
   assert(mqtt_payload::mac_hex(addr) == "ecc57fb352e6");
   // one light for the whole bridge, inside one device, with no fixture devices
-  const std::string light = mqtt_payload::light_config(topics, "odelic-6446");
-  assert(light.find("\"unique_id\":\"odelic_bridge_odelic-6446_light\"") != std::string::npos &&
+  const std::string url = "http://192.168.1.50/";
+  const std::string light = mqtt_payload::light_config(topics, "odelic-6446", url);
+  assert(light.find("\"name\":\"Light\",") != std::string::npos &&
+         light.find("\"unique_id\":\"odelic_bridge_odelic-6446_light\"") != std::string::npos &&
          light.find("\"command_topic\":\"odelic/odelic-6446/light/set\"") != std::string::npos &&
          light.find("\"min_kelvin\":2700") != std::string::npos &&
          light.find("\"max_kelvin\":6500") != std::string::npos &&
          light.find("\"identifiers\":[\"odelic_bridge_odelic-6446\"]") != std::string::npos &&
-         light.find("via_device") == std::string::npos);
-  const std::string bridge = mqtt_payload::bridge_config(topics, "odelic-6446");
-  assert(bridge.find("Odelic MQTT Bridge") != std::string::npos &&
-         bridge.find("\"identifiers\":[\"odelic_bridge_odelic-6446\"]") != std::string::npos);
+         light.find("\"configuration_url\":\"http://192.168.1.50/\"") != std::string::npos &&
+         light.find("\"icon\"") == std::string::npos && light.find("via_device") == std::string::npos);
+  const std::string sensor = mqtt_payload::light_sensor_config(topics, "odelic-6446", url);
+  assert(sensor.find("\"name\":\"Light state\"") != std::string::npos &&
+         sensor.find("\"device_class\":\"light\"") != std::string::npos &&
+         sensor.find("\"value_template\":\"{{ value_json.state }}\"") != std::string::npos &&
+         sensor.find("\"icon\"") == std::string::npos);
+  const std::string web = mqtt_payload::url_config(topics, "odelic-6446", url);
+  assert(web.find("\"name\":\"Web UI\"") != std::string::npos &&
+         web.find("\"entity_category\":\"diagnostic\"") != std::string::npos &&
+         web.find("\"state_topic\":\"odelic/odelic-6446/url\"") != std::string::npos);
+  const std::string board = mqtt_payload::board_config(topics, "odelic-6446", url);
+  assert(board.find("\"name\":\"Board\"") != std::string::npos &&
+         board.find("\"entity_category\":\"diagnostic\",\"icon\":\"mdi:chip\"") != std::string::npos &&
+         board.find("\"state_topic\":\"odelic/odelic-6446/board\"") != std::string::npos &&
+         board.find("\"availability_topic\":\"odelic/odelic-6446/status\"") != std::string::npos);
+  assert(topics.board() == "odelic/odelic-6446/board" && mqtt_payload::board() == "ESP32-C5");
+  const std::string bridge = mqtt_payload::bridge_config(topics, "odelic-6446", "");
+  assert(bridge.find("\"name\":\"ODELIC MQTT Bridge\",\"manufacturer\":\"ESP32\",\"model\":\"ESP32-C5\"}") !=
+             std::string::npos &&  // no address yet: no configuration_url
+         bridge.find("\"name\":\"Connection\"") != std::string::npos);
   // the group state: on if any reachable fixture is on; levels from the first fixture that is on
   odelic::protocol::Status fixtures[3] = {};
   bool reachable[3] = {true, true, true}, used[3] = {true, true, false};
@@ -213,6 +232,49 @@ int main() {
   assert(group.reachable && !group.status.on);
   group = tracker.update(1, true, fixtures[1], configured);
   assert(group.status.on && tracker.current(configured).status.color == 12);
+  // a web command is busy until the group reads as asked, or times out
+  odelic::Toggle toggle{true, true, 4294967000u};  // the timeout spans the 32-bit wrap
+  odelic::Group off_group{true, {}};
+  off_group.status.known = true;
+  assert(toggle.busy(off_group, 100) && !toggle.busy(off_group, 4294967000u + odelic::TOGGLE_TIMEOUT_MS));
+  toggle = {true, true, 0};
+  off_group.status.on = true;
+  assert(!toggle.busy(off_group, 1) && !toggle.pending);
+  // the optional web password
+  assert(text::base64("admin:password") == "YWRtaW46cGFzc3dvcmQ=");
+  assert(text::authorized("", "") && !text::authorized("", "password"));
+  assert(text::authorized("Basic YWRtaW46cGFzc3dvcmQ=", "password"));
+  assert(!text::authorized("Basic YWRtaW46cGFzc3dvcmQ=", "Password"));
+  {
+    form::Fields f;
+    AppConfig empty{};
+    assert(form::apply(f, empty, "password").web_pass == "password");  // blank keeps it
+    f["web_pass"] = "short77";
+    assert(!form::apply(f, empty, "password").error.empty());
+    f["web_pass"] = std::string(65, 'x');
+    assert(!form::apply(f, empty).error.empty());
+    f["web_pass"] = std::string(64, 'x');
+    assert(form::apply(f, empty).web_pass.size() == 64);
+    f["remove_pass"] = "1";
+    assert(form::apply(f, empty, "password").web_pass.empty());
+    form::PageState locked{true, "", "", ""};
+    locked.has_web_pass = true;
+    const std::string page = form::page(empty, locked);
+    assert(page.find("name=\"remove_pass\"") != std::string::npos &&
+           page.find("name=\"web_pass\" value=\"\"") != std::string::npos);
+  }
+  {  // what the web page reads: brightness and colour only while on and read back
+    odelic::Group g;
+    assert(odelic::light_json(g, false) == "{\"known\":false,\"on\":false,\"busy\":false}");
+    g = {true, {true, true, true, 10, 4}};
+    assert(odelic::light_json(g, false) ==
+           "{\"known\":true,\"on\":true,\"busy\":false,\"brightness\":80,\"kelvin\":4600}");
+    g.status.on = false;
+    assert(odelic::light_json(g, true) == "{\"known\":true,\"on\":false,\"busy\":true}");
+    // the slider's 190 K steps are exactly the fixtures' colour steps
+    for (int s = 0; s <= COLOR_STEP_MAX; s++)
+      assert(step_to_kelvin(s) == KELVIN_WARM + 190 * s);
+  }
   // seven quick clicks start over; holds, slow clicks and fewer clicks do not
   button::Clicks clicks;
   uint32_t at = 10000;
@@ -245,6 +307,11 @@ int main() {
   char tiny[6] = {'x', 'x', 'x', 'x', 'x', 'x'};
   assert(!zigbee_payload::zcl_string("ODELIC", tiny, sizeof(tiny)) && tiny[0] == 'x');  // no room for the length byte
   assert(!zigbee_payload::zcl_string("0123456789012345678901234567890123", zcl, sizeof(zcl)));  // over 32 characters
+  assert(matter_page.find("<legend>Lights</legend>") < matter_page.find("<legend>Setup</legend>"));
+  assert(matter_page.find("id=\"lightbtn\"") != std::string::npos);
+  assert(matter_page.find("type=\"range\" id=\"brightness\"") != std::string::npos &&
+         matter_page.find("type=\"range\" id=\"kelvin\"") != std::string::npos);
+  assert(matter_page.find("id=\"savemsg\"") != std::string::npos);
   // the Zigbee page: joining a network, no code or QR, MQTT section absent
   form::PageState zigbee_state{true, "", "", "NETWORK"};
   zigbee_state.zigbee = true;
@@ -283,5 +350,6 @@ int main() {
     assert(!share::may_release(10000, 10000, true, false));  // something is pending
     assert(share::may_release(10000, 10000, true, true));
   }
+  assert(text::chip_name("esp32c6") == "ESP32-C6" && text::chip_name("esp32") == "ESP32");
   puts("all host tests passed");
 }

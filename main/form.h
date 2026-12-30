@@ -13,7 +13,8 @@ using Fields = std::map<std::string, std::string>;
 struct Result {
   std::string error;  // empty = accepted
   AppConfig config;
-  std::string ca;  // certificate to store; empty = none
+  std::string ca;        // certificate to store; empty = none
+  std::string web_pass;  // web page password to store; empty = none
 };
 
 inline void copy(char *out, size_t size, const std::string &in) {
@@ -98,10 +99,24 @@ inline std::string apply_fixtures(Fields &in, AppConfig &next) {
   return "";
 }
 
+// A blank field keeps the saved password; only the checkbox removes it.
+inline std::string apply_web_pass(Fields &in, Result &r) {
+  const std::string pass = in["web_pass"];
+  if (in["remove_pass"] == "1") {
+    r.web_pass.clear();
+  } else if (!pass.empty()) {
+    if (pass.size() < WEB_PASS_MIN || pass.size() > WEB_PASS_MAX || pass.find('\0') != std::string::npos)
+      return "Web password must be 8-64 characters";
+    r.web_pass = pass;
+  }
+  return "";
+}
+
 // A partial configuration is accepted, so Wi-Fi can be set up first.
-inline Result apply(Fields &in, const AppConfig &current) {
+inline Result apply(Fields &in, const AppConfig &current, const std::string &web_pass = "") {
   Result r;
   r.config = current;
+  r.web_pass = web_pass;
   const std::string id = in["lighting_id"];
   if (!id.empty()) {
     if (!text::valid_lighting_id(id)) {
@@ -110,6 +125,9 @@ inline Result apply(Fields &in, const AppConfig &current) {
     }
     copy(r.config.lighting_id, sizeof(r.config.lighting_id), id);
   }
+  r.error = apply_web_pass(in, r);
+  if (!r.error.empty())
+    return r;
   r.error = apply_wifi(in, current, r);
   if (r.error.empty())
     r.error = apply_fixtures(in, r.config);
@@ -216,8 +234,11 @@ inline std::string option(int value, int selected, const char *label) {
 static const char *const STYLE =
     "body{font:16px system-ui;max-width:32rem;margin:auto;padding:1rem}label{display:block;margin:.5rem 0}"
     "input,select,textarea,button{display:block;width:100%;box-sizing:border-box;font:inherit;padding:.5rem}"
-    "input[type=checkbox]{display:inline;width:auto}fieldset{margin:1rem 0;min-width:0}button{margin:.5rem 0}"
+    "input[type=checkbox]{display:inline;width:auto}input[type=range]{padding:0}fieldset{margin:1rem "
+    "0;min-width:0}button{margin:.5rem 0}"
     "svg{display:block;width:100%;max-width:16rem;margin:1rem auto}[hidden]{display:none}"
+    "legend{font-size:1.25rem;font-weight:bold}svg#bulb{width:8rem;fill:#888}svg#bulb.on{fill:#f5a000}"
+    "svg#bulb.off{fill:#455a64}"
     "input[readonly]{background:#eee;color:#555}"
     "textarea{font:12px monospace}"
     ".secret{display:flex;gap:.5rem;margin-bottom:.5rem}.secret input{flex:1;min-width:0}"
@@ -312,6 +333,81 @@ if (mqttTest) mqttTest.onclick = async () => {
   } catch (e) { result.textContent = 'FAILED: the device did not answer (' + e.message + ').'; }
   mqttTest.disabled = false;
 };
+const bulb = $('#bulb'), lightButton = $('#lightbtn');
+// Material Icons "lightbulb", filled and outlined (Apache-2.0).
+const LIT = 'M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 ' +
+  '1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z';
+const UNLIT = 'M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 ' +
+  '.55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7zm2.85 11.1-.85.6V16h-4v-2.3l-.85-.6' +
+  'C7.8 12.16 7 10.63 7 9c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.63-.8 3.16-2.15 4.1z';
+let lit = false;
+// A slider sends on release. While it is being moved, and until the fixtures have had time to report the new value,
+// the poll leaves it alone.
+const sliders = [['brightness', ' %'], ['kelvin', ' K']].map(([id, unit]) =>
+  ({input: $('#' + id), output: $('#' + id + 'out'), unit, held: 0}));
+for (const s of sliders) {
+  s.input.oninput = () => { s.held = Date.now() + 4000; s.output.textContent = s.input.value + s.unit; };
+  s.input.onchange = () => {
+    s.held = Date.now() + 4000;
+    lightFetch({method: 'POST', body: new URLSearchParams({[s.input.id]: s.input.value})});
+  };
+}
+function showLight(l) {
+  lit = l.on;
+  bulb.setAttribute('class', !l.known ? '' : l.on ? 'on' : 'off');
+  bulb.firstChild.setAttribute('d', l.known && l.on ? LIT : UNLIT);
+  bulb.setAttribute('aria-label', !l.known ? 'State unknown' : l.on ? 'On' : 'Off');
+  // While busy, l.on is still the state being left.
+  lightButton.textContent = l.busy ? (l.on ? 'Turning off...' : 'Turning on...') : l.on ? 'Turn off' : 'Turn on';
+  lightButton.disabled = !l.known || l.busy;
+  for (const s of sliders) {
+    const value = l[s.input.id];
+    s.input.disabled = value === undefined;
+    if (value !== undefined && Date.now() > s.held) s.input.value = value;
+    s.output.textContent = value === undefined ? '' : s.input.value + s.unit;
+  }
+}
+async function lightFetch(options) {
+  try {
+    const r = await fetch('/light', {cache: 'no-store', ...options});
+    if (r.ok) showLight(await r.json());
+  } catch (e) {}  // the next poll tries again
+}
+lightButton.onclick = () => {
+  lightButton.disabled = true;
+  lightButton.textContent = lit ? 'Turning off...' : 'Turning on...';
+  lightFetch({method: 'POST', body: new URLSearchParams({action: lit ? 'off' : 'on'})});
+};
+showLight({known: false});
+lightFetch();
+setInterval(lightFetch, 2000);
+// Saving without a form post (no "resubmit the form?" on reload): the device answers, restarts, and the page reloads
+// once it answers again. Errors come back as plain text and are shown under the button.
+const settings = $('#settings'), saveButton = $('#save'), saveMsg = $('#savemsg');
+settings.onsubmit = async e => {
+  e.preventDefault();
+  saveButton.disabled = true;
+  saveMsg.textContent = 'Saving...';
+  try {
+    const r = await fetch('/save', {method: 'POST', body: new URLSearchParams(new FormData(settings))});
+    if (!r.ok) throw new Error(await r.text());
+  } catch (err) {
+    saveMsg.textContent = 'Not saved: ' + err.message;
+    saveButton.disabled = false;
+    return;
+  }
+  saveMsg.textContent = 'Saved. Restarting...';
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  await wait(4000);  // the restart starts 1.5 s after the reply
+  for (let i = 0; i < 20; i++) {
+    try {
+      await fetch('/light', {cache: 'no-store', signal: AbortSignal.timeout(2000)});  // any answer: it is back
+      return location.replace('/');
+    } catch (err) { await wait(1000); }
+  }
+  saveMsg.textContent = 'Saved, but the device did not come back here. If it changed networks, find odelic-XXXX in your ' +
+    'router.';
+};
 const macs = $('#macs'), random = $('#random');
 // Adds each found light as a new line (unless already listed) and remembers the random-type ones.
 function addFound(devices) {
@@ -392,6 +488,7 @@ struct PageState {
   std::string mqtt_ca{}, mqtt_cert{};  // saved PEM; the client key is never sent to the page
   bool mqtt_key_saved = false;
   std::string mqtt_status{};  // what the connection to the broker is doing, from the running firmware
+  bool has_web_pass = false;  // the password itself never reaches the page
 };
 
 // MQTT firmware only. The client private key is write-only: only whether one is saved is shown.
@@ -444,6 +541,13 @@ template<typename Emit> void page_to(const AppConfig &c, const PageState &state,
   if (!state.message.empty())
     p += "<p><strong>" + text::html_escape(state.message) + "</strong></p>";
 
+  p += "<fieldset><legend>Lights</legend><svg id=\"bulb\" viewBox=\"0 0 24 24\" role=\"img\" "
+       "aria-label=\"State unknown\"><path/></svg><button type=\"button\" id=\"lightbtn\" disabled>Turn on</button>"
+       "<label>Brightness <output id=\"brightnessout\"></output><input type=\"range\" id=\"brightness\" min=\"5\" "
+       "max=\"100\" step=\"5\" disabled></label><label>Colour temperature <output id=\"kelvinout\"></output>"
+       "<input type=\"range\" id=\"kelvin\" min=\"2700\" max=\"6500\" step=\"190\" "
+       "disabled></label></fieldset><fieldset><legend>Setup</legend>";
+
   if (!state.mqtt) {
     p += state.zigbee ? "<h2>Zigbee network</h2>" : "<h2>Matter pairing</h2>";
     emit(p);
@@ -482,7 +586,7 @@ template<typename Emit> void page_to(const AppConfig &c, const PageState &state,
 
   emit(p);
   p = "<h2>Odelic lights</h2>";
-  // Saved secrets are sent to the page on purpose, so they can be checked; the page has no password.
+  // Saved secrets are sent to the page on purpose, so they can be checked. The web password is the exception.
   p += secret("Lighting ID (8 digits)", "lighting_id", c.lighting_id, "inputmode=\"numeric\" maxlength=\"8\"");
   std::string macs, random;
   for (const auto &f : c.fixtures)
@@ -496,12 +600,18 @@ template<typename Emit> void page_to(const AppConfig &c, const PageState &state,
        text::html_escape(macs) + "</textarea></label><input type=\"hidden\" id=\"random\" name=\"random\" value=\"" +
        random + "\">";
   if (state.matter_running)
-    p += "<fieldset><legend>Find new lights</legend><p>Scanning restarts the bridge in setup mode. Save other changes "
-         "first.</p><button type=\"button\" id=\"rescan\">Scan for Odelic lights</button><p id=\"rescanstatus\"></p>"
-         "</fieldset>";
+    p += "<h3>Find new lights</h3><p>Scanning restarts the bridge in setup mode. Save other changes "
+         "first.</p><button type=\"button\" id=\"rescan\">Scan for Odelic lights</button><p id=\"rescanstatus\"></p>";
   else
     p += "<button type=\"button\" id=\"scan\">Scan for Odelic lights</button><p id=\"scanstatus\"></p>";
-  p += "<h2>Save</h2><button>Save and restart</button></form>";
+  p += "<h2>Web page login</h2>";
+  p += secret(std::string(state.has_web_pass ? "New password (blank = keep)" : "Password (optional, 8-64 characters)") +
+                  ", user admin",
+              "web_pass", "", "maxlength=\"64\"");
+  if (state.has_web_pass)
+    p += "<label><input type=\"checkbox\" name=\"remove_pass\" value=\"1\"> Remove the password</label>";
+  p += "<h2>Save</h2><button id=\"save\">Save and restart</button><p id=\"savemsg\" "
+       "role=\"status\"></p></form></fieldset>";
   p += "<script>";
   emit(p);
   emit(SCRIPT);

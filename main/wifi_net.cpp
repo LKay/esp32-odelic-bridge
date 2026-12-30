@@ -237,3 +237,13 @@ void wifi_runtime_start() {
   ESP_ERROR_CHECK(esp_timer_create(&args, &heap_timer));
   ESP_ERROR_CHECK(esp_timer_start_periodic(heap_timer, HEAP_LOG_PERIOD_US));
 }
+
+std::string wifi_web_url() {
+  esp_netif_ip_info_t ip = {};
+  esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (!sta || esp_netif_get_ip_info(sta, &ip) != ESP_OK || !ip.ip.addr)
+    return "";
+  char url[32];
+  snprintf(url, sizeof(url), "http://" IPSTR "/", IP2STR(&ip.ip));
+  return url;
+}

@@ -108,6 +108,32 @@ inline std::string json_string(const std::string &in) {
   }
   return out + "\"";
 }
+inline std::string base64(const std::string &in) {
+  static const char *const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  for (size_t i = 0; i < in.size(); i += 3) {
+    const size_t n = in.size() - i < 3 ? in.size() - i : 3;
+    uint32_t v = 0;
+    for (size_t j = 0; j < 3; j++)
+      v = v << 8 | (j < n ? static_cast<uint8_t>(in[i + j]) : 0);
+    for (size_t j = 0; j < 4; j++)
+      out += j <= n ? DIGITS[(v >> (18 - 6 * j)) & 63] : '=';
+  }
+  return out;
+}
+// HTTP Basic, user "admin". Open while no password is set.
+inline bool authorized(const std::string &header, const std::string &pass) {
+  return pass.empty() || header == "Basic " + base64("admin:" + pass);
+}
+// "esp32c5" -> "ESP32-C5", the model shown to hubs.
+inline std::string chip_name(const std::string &target) {
+  std::string out;
+  for (char c : target)
+    out += c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+  if (out.size() > 5)
+    out.insert(5, "-");
+  return out;
+}
 // Rejects form posts made by other websites. Browsers send Origin with a post; it must be this page. The Host must
 // be an IPv4 address or the device's own name, so a foreign domain pointed at this address (DNS rebinding) fails too.
 inline bool same_site(const std::string &host, const std::string &origin) {

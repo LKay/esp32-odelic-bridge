@@ -15,9 +15,10 @@
 #include <mqtt_client.h>
 #include "ble_scan.h"
 #include "config.h"
-#include "group.h"
+#include "light.h"
 #include "mqtt_payload.h"
 #include "odelic_ble.h"
+#include "wifi_net.h"
 
 static const char *TAG = "mqtt";
 static constexpr int MQTT_QOS = 1;  // at least once: state and commands must not be lost, duplicates are harmless
@@ -26,7 +27,6 @@ static std::atomic<bool> s_running{false}, s_connected{false};
 static esp_mqtt_client_handle_t s_client;
 static std::mutex s_mutex;  // guards the status text and the last published values
 static std::string s_status = "Not started";
-static odelic::GroupTracker<MAX_FIXTURES> s_group;
 static std::string s_id;  // "odelic-XXXX", from the Wi-Fi MAC like the host name
 static mqtt_payload::Topics s_topics;
 static std::string s_uri;
@@ -61,7 +61,7 @@ static void publish(const std::string &topic, const std::string &payload, bool r
 // force: send even if unchanged (after connecting, when the broker may have lost the retained values).
 static std::string s_last_available, s_last_state;  // guarded by s_mutex
 static void publish_group(bool force = false) {
-  const odelic::Group group = s_group.current(fixture_configured);
+  const odelic::Group group = light_group();
   // An acknowledgement is not state: only a confirmed readback is published. And only changes: with a read every
   // second per fixture, repeating an unchanged state would flood the broker.
   const std::string available = group.reachable ? "online" : "offline";
@@ -79,16 +79,21 @@ static void publish_group(bool force = false) {
 
 // BLE worker task.
 static void state_cb(size_t slot, bool reachable, const odelic::protocol::Status &actual) {
-  s_group.update(slot, reachable, actual, fixture_configured);
+  light_update(slot, reachable, actual);
   publish_group();
 }
 
 static void announce() {
+  const std::string url = wifi_web_url(), id = mqtt_payload::bridge_identifier(s_id);
   publish(s_topics.status(), "online", true);
-  publish("homeassistant/binary_sensor/" + mqtt_payload::bridge_identifier(s_id) + "/config",
-          mqtt_payload::bridge_config(s_topics, s_id), true);
-  publish("homeassistant/light/" + mqtt_payload::bridge_identifier(s_id) + "/config",
-          mqtt_payload::light_config(s_topics, s_id), true);
+  publish(s_topics.url(), url, true);
+  publish(s_topics.board(), mqtt_payload::board(), true);
+  publish("homeassistant/light/" + id + "/config", mqtt_payload::light_config(s_topics, s_id, url), true);
+  publish("homeassistant/binary_sensor/" + id + "_state/config", mqtt_payload::light_sensor_config(s_topics, s_id, url),
+          true);
+  publish("homeassistant/binary_sensor/" + id + "/config", mqtt_payload::bridge_config(s_topics, s_id, url), true);
+  publish("homeassistant/sensor/" + id + "/config", mqtt_payload::url_config(s_topics, s_id, url), true);
+  publish("homeassistant/sensor/" + id + "_board/config", mqtt_payload::board_config(s_topics, s_id, url), true);
   // Earlier versions announced every fixture as a device of its own. Those messages are retained on the broker, so
   // clear them (an empty retained payload removes a Home Assistant entity).
   for (size_t i = 0; i < MAX_FIXTURES; i++) {

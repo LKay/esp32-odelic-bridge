@@ -31,7 +31,14 @@ def render(binary, mode, body=b"", message="", flavor="matter"):
 
 
 def handler(binary, start_mode, flavor):
-    state = {"mode": start_mode, "saved": b""}
+    state = {"mode": start_mode, "saved": b"", "on": False, "brightness": 80, "kelvin": 4030}
+
+    def light():
+        known = state["mode"] == "normal"
+        reply = {"known": known, "on": known and state["on"], "busy": False}
+        if known and state["on"]:
+            reply.update(brightness=state["brightness"], kelvin=state["kelvin"])
+        return json.dumps(reply).encode()
     show = lambda mode, body, message="": render(binary, mode, body, message, flavor)
 
     class Handler(BaseHTTPRequestHandler):
@@ -43,21 +50,30 @@ def handler(binary, start_mode, flavor):
             self.wfile.write(data)
 
         def do_GET(self):
+            if self.path == "/light":
+                return self.reply(light(), "application/json")
             if self.path.split("?")[0] != "/":
                 return self.reply(b"Not found", "text/plain", 404)
             self.reply(show(state["mode"], state["saved"])[1])
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.path == "/light":
+                key, _, value = body.decode().partition("=")
+                if key == "action":
+                    state["on"] = value == "on"
+                elif key in ("brightness", "kelvin"):
+                    state[key] = int(value)
+                return self.reply(light(), "application/json")
             if self.path == "/scan":
                 return self.reply(json.dumps({"scanning": False, "devices": DEVICES}).encode(), "application/json")
             if self.path == "/save":
                 history = state["saved"] + body + b"\n"
                 code, page = show(state["mode"], history)
                 if code:
-                    return self.reply(page, status=400)
+                    return self.reply(page, "text/plain", 400)
                 state["saved"] = history  # kept in memory only
-                return self.reply(show(state["mode"], history, "Saved (preview).")[1])
+                return self.reply(b"Saved (preview).", "text/plain")
             if self.path == "/mqtt-test":
                 return self.reply(b"OK (preview): nothing was tested, the device does this on the board.", "text/plain")
             if self.path == "/pair":

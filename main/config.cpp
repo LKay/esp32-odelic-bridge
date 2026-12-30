@@ -3,6 +3,7 @@
 #include <nvs.h>
 
 AppConfig g_config;
+std::string g_web_pass;
 static const char *NS = "odelic_cfg";
 
 void config_load() {
@@ -14,7 +15,31 @@ void config_load() {
     g_config = AppConfig{};
     g_config.version = CONFIG_VERSION;
   }
+  char pass[WEB_PASS_MAX + 1] = "";
+  size_t pass_size = sizeof(pass);
+  const esp_err_t err = nvs_get_str(h, "web_pass", pass, &pass_size);
+  if (err != ESP_ERR_NVS_NOT_FOUND)
+    ESP_ERROR_CHECK(err);  // never open the page because the password could not be read
+  g_web_pass = err == ESP_OK ? pass : "";
   nvs_close(h);
+}
+
+esp_err_t config_save_web_pass(const std::string &pass) {
+  nvs_handle_t h;
+  esp_err_t err = nvs_open(NS, NVS_READWRITE, &h);
+  if (err != ESP_OK)
+    return err;
+  if (pass.empty()) {
+    err = nvs_erase_key(h, "web_pass");
+    if (err == ESP_ERR_NVS_NOT_FOUND)
+      err = ESP_OK;
+  } else {
+    err = nvs_set_str(h, "web_pass", pass.c_str());
+  }
+  if (err == ESP_OK)
+    err = nvs_commit(h);
+  nvs_close(h);
+  return err;
 }
 
 esp_err_t config_save() { return config_save(g_config); }

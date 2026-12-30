@@ -21,6 +21,8 @@
 #include "ble_scan.h"
 #include "config.h"
 #include "form.h"
+#include "light.h"
+#include "protocol.h"
 #if !defined(ODELIC_MQTT) && !defined(ODELIC_ZIGBEE)
 #include "matter_bridge.h"
 #include "pairing.h"
@@ -138,7 +140,25 @@ static bool bridge_running() {
 #endif
 }
 
-static esp_err_t send_page(httpd_req_t *req, const char *status, const std::string &message) {
+static std::string header(httpd_req_t *req, const char *name) {
+  char value[160];  // the longest is Authorization: 102 characters
+  const esp_err_t err = httpd_req_get_hdr_value_str(req, name, value, sizeof(value));
+  if (err == ESP_ERR_NOT_FOUND)
+    return "";
+  return err == ESP_OK ? value : "?";  // too long to be ours: never matches
+}
+
+// HTTP Basic over plain HTTP: it keeps out other users of the network, not someone who can read its traffic. Every
+// handler calls this first. On false a reply has already been sent.
+static bool authorized(httpd_req_t *req) {
+  if (text::authorized(header(req, "Authorization"), g_web_pass))
+    return true;
+  httpd_resp_set_hdr(req, "WWW-Authenticate", "Basic realm=\"ODELIC bridge\", charset=\"UTF-8\"");
+  send_text(req, "401 Unauthorized", "Log in as admin with the web password");
+  return false;
+}
+
+static esp_err_t send_page(httpd_req_t *req) {
   const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT);
   ESP_LOGI("web", "page request: free heap %u, largest block %u", static_cast<unsigned>(esp_get_free_heap_size()),
            static_cast<unsigned>(largest));
@@ -148,7 +168,7 @@ static esp_err_t send_page(httpd_req_t *req, const char *status, const std::stri
 #ifdef ODELIC_MQTT
   // The MQTT firmware has no pairing; the MQTT section replaces it. The client key is never sent to the page.
   const MqttConfig mqtt = config_load_mqtt();
-  form::PageState state{mqtt_bridge_running(), config_load_ca(), message, ""};
+  form::PageState state{mqtt_bridge_running(), config_load_ca(), "", ""};
   state.mqtt = &mqtt;
   state.mqtt_ca = config_load_mqtt_pem(MqttPem::CA);
   state.mqtt_cert = config_load_mqtt_pem(MqttPem::CLIENT_CERT);
@@ -156,14 +176,14 @@ static esp_err_t send_page(httpd_req_t *req, const char *status, const std::stri
   state.mqtt_status = mqtt_bridge_status();
 #elif defined(ODELIC_ZIGBEE)
   const ZigbeeStatus zigbee = zigbee_bridge_status();
-  form::PageState state{zigbee.running, config_load_ca(), message, zigbee_pairing_html(zigbee)};
+  form::PageState state{zigbee.running, config_load_ca(), "", zigbee_pairing_html(zigbee)};
   state.zigbee = true;
 #else
   const MatterStatus matter = matter_bridge_status();
-  form::PageState state{matter.running, config_load_ca(), message, pairing_html(matter)};
+  form::PageState state{matter.running, config_load_ca(), "", pairing_html(matter)};
 #endif
   state.version = esp_app_get_description()->version;
-  httpd_resp_set_status(req, status);
+  state.has_web_pass = !g_web_pass.empty();
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   httpd_resp_set_hdr(req, "Connection", "close");
@@ -179,20 +199,16 @@ static esp_err_t send_page(httpd_req_t *req, const char *status, const std::stri
 }
 
 static esp_err_t get_handler(httpd_req_t *req) {
+  if (!authorized(req))
+    return ESP_OK;
   s_last_activity = esp_timer_get_time();
-  return send_page(req, "200 OK", "");
-}
-
-static std::string header(httpd_req_t *req, const char *name) {
-  char value[96];
-  const esp_err_t err = httpd_req_get_hdr_value_str(req, name, value, sizeof(value));
-  if (err == ESP_ERR_NOT_FOUND)
-    return "";
-  return err == ESP_OK ? value : "?";  // too long to be ours: never matches
+  return send_page(req);
 }
 
 // Reads a URL-encoded body posted by this page. On false a reply has already been sent.
 static bool read_form(httpd_req_t *req, form::Fields &fields) {
+  if (!authorized(req))
+    return false;
   if (!text::same_site(header(req, "Host"), header(req, "Origin"))) {
     send_text(req, "403 Forbidden", "Open the page by the device's own address");
     return false;
@@ -218,9 +234,9 @@ static esp_err_t save_handler(httpd_req_t *req) {
   form::Fields fields;
   if (!read_form(req, fields))
     return ESP_OK;
-  const form::Result result = form::apply(fields, g_config);
+  const form::Result result = form::apply(fields, g_config, g_web_pass);
   if (!result.error.empty())
-    return send_page(req, "400 Bad Request", result.error);
+    return send_text(req, "400 Bad Request", result.error.c_str());
   // g_config stays untouched: the running tasks read it, and the restart loads the new copy.
   esp_err_t err = config_save_ca(result.ca);
 #ifdef ODELIC_MQTT
@@ -228,7 +244,7 @@ static esp_err_t save_handler(httpd_req_t *req) {
   const bool key_saved = !config_load_mqtt_pem(MqttPem::CLIENT_KEY).empty();
   const form::MqttResult mqtt = form::apply_mqtt(fields, config_load_mqtt(), key_saved);
   if (!mqtt.error.empty())
-    return send_page(req, "400 Bad Request", mqtt.error);
+    return send_text(req, "400 Bad Request", mqtt.error.c_str());
   if (err == ESP_OK)
     err = config_save_mqtt(mqtt.config);
   if (err == ESP_OK)
@@ -240,8 +256,10 @@ static esp_err_t save_handler(httpd_req_t *req) {
 #endif
   if (err == ESP_OK)
     err = config_save(result.config);
+  if (err == ESP_OK)
+    err = config_save_web_pass(result.web_pass);
   if (err != ESP_OK)
-    return send_page(req, "500 Internal Server Error", "Could not write to flash");
+    return send_text(req, "500 Internal Server Error", "Could not write to flash");
   const esp_err_t sent = send_text(req, "200 OK", "Saved. Restarting.");
   schedule_restart();
   return sent;
@@ -280,12 +298,16 @@ static esp_err_t send_json(httpd_req_t *req, const std::string &json) {
 }
 
 static esp_err_t status_handler(httpd_req_t *req) {
+  if (!authorized(req))
+    return ESP_OK;
   s_last_activity = esp_timer_get_time();
   return send_json(req, pairing_json());
 }
 
 #ifndef ODELIC_ZIGBEE  // the Zigbee firmware has no code or QR to hand out
 static esp_err_t qr_handler(httpd_req_t *req) {
+  if (!authorized(req))
+    return ESP_OK;
   s_last_activity = esp_timer_get_time();
   if (heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) < MIN_PAGE_BLOCK_BYTES)
     return send_text(req, "503 Service Unavailable", "Low memory, try again in a moment");
@@ -345,6 +367,41 @@ static esp_err_t mqtt_test_handler(httpd_req_t *req) {
 }
 #endif
 
+static esp_err_t send_light(httpd_req_t *req) {
+  const std::string json = light_json();
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_hdr(req, "Connection", "close");
+  return finish(req, httpd_resp_send(req, json.c_str(), json.size()));
+}
+
+// Reading the state does not count as activity: an open page must not keep setup mode alive for ever.
+static esp_err_t light_get_handler(httpd_req_t *req) { return authorized(req) ? send_light(req) : ESP_OK; }
+
+static esp_err_t light_post_handler(httpd_req_t *req) {
+  form::Fields fields;
+  if (!read_form(req, fields))
+    return ESP_OK;
+  // One of: action=on|off, brightness=5..100 (%), kelvin=2700..6500.
+  const std::string action = fields["action"];
+  long percent = 0, kelvin = 0;
+  const bool power = action == "on" || action == "off";
+  const bool dim = text::parse_number(fields["brightness"], 5, 100, percent);
+  const bool colour =
+      text::parse_number(fields["kelvin"], odelic::protocol::KELVIN_WARM, odelic::protocol::KELVIN_COOL, kelvin);
+  if (!power && !dim && !colour)
+    return send_text(req, "400 Bad Request", "Nothing valid to set");
+  if (bridge_running()) {
+    if (power)
+      light_set(action == "on");
+    if (dim)
+      light_set_brightness(odelic::protocol::quantize(percent / 100.0f));
+    if (colour)
+      light_set_color(odelic::protocol::kelvin_to_step(kelvin));
+  }
+  return send_light(req);
+}
+
 static esp_err_t scan_handler(httpd_req_t *req) {
   form::Fields fields;
   if (!read_form(req, fields))
@@ -384,7 +441,8 @@ void web_ui_start() {
   // The page is sent in chunks and the big strings live on the heap, so a small task stack is enough. Chosen policy to
   // keep RAM for Matter; raise it if the log ever reports a stack overflow in the httpd task.
   http.stack_size = 6144;
-  http.max_open_sockets = 2;  // one browser page at a time; a third socket mostly held RAM
+  http.max_uri_handlers = 10;  // the Matter firmware registers 9; the default of 8 would abort at start-up
+  http.max_open_sockets = 2;   // one browser page at a time; a third socket mostly held RAM
   http.lru_purge_enable = true;
   // The default 5 s is too short: Wi-Fi shares the radio with Bluetooth and Thread, so TCP retransmits can stall a
   // browser's transfer for longer, which cut the page off mid-send (send error 11, EAGAIN).
@@ -403,6 +461,8 @@ void web_ui_start() {
 #ifdef ODELIC_MQTT
   route(server, "/mqtt-test", HTTP_POST, mqtt_test_handler);
 #endif
+  route(server, "/light", HTTP_GET, light_get_handler);
+  route(server, "/light", HTTP_POST, light_post_handler);
   route(server, "/scan", HTTP_POST, scan_handler);
   route(server, "/setup-mode", HTTP_POST, setup_mode_handler);
   s_last_activity = esp_timer_get_time();
