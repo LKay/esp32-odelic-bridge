@@ -3,6 +3,20 @@
 All notable changes to this project are documented here. The entries are generated from the
 [Conventional Commits](https://www.conventionalcommits.org/) of each release.
 
+## 0.3.0 (2026-12-31)
+
+### Features
+
+- Add web light control, optional password and Home Assistant diagnostics (#4) (`18bebb9`)
+
+### Bug fixes
+
+- **web:** Round the fieldset corners (#5) (`111b718`)
+
+### Build and CI
+
+- Let only the owner run a release (#3) (`52cfe06`)
+
 ## 0.2.0 (2026-12-22)
 
 ### Features
