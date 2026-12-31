@@ -235,7 +235,7 @@ static const char *const STYLE =
     "body{font:16px system-ui;max-width:32rem;margin:auto;padding:1rem}label{display:block;margin:.5rem 0}"
     "input,select,textarea,button{display:block;width:100%;box-sizing:border-box;font:inherit;padding:.5rem}"
     "input[type=checkbox]{display:inline;width:auto}input[type=range]{padding:0}fieldset{margin:1rem "
-    "0;min-width:0}button{margin:.5rem 0}"
+    "0;min-width:0;border-radius:.5rem}button{margin:.5rem 0}"
     "svg{display:block;width:100%;max-width:16rem;margin:1rem auto}[hidden]{display:none}"
     "legend{font-size:1.25rem;font-weight:bold}svg#bulb{width:8rem;fill:#888}svg#bulb.on{fill:#f5a000}"
     "svg#bulb.off{fill:#455a64}"
